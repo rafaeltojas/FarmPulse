@@ -1,6 +1,8 @@
 local _, farm = ...
 
-local WIDTH, COMPACT_HEIGHT, INSET = 380, 218, 12
+local WIDTH, INSET = 380, 12
+local NAV_TOP, NAV_HEIGHT = 215, 32
+local COMPACT_HEIGHT = NAV_TOP + NAV_HEIGHT + 10
 local ROW_HEIGHT, LIST_HEIGHT = 29, 174
 local TABLE_HEADER_HEIGHT, HISTORY_CONTROLS_HEIGHT = 24, 34
 local DETAIL_WIDTH = WIDTH - 2 * INSET
@@ -439,13 +441,9 @@ local function SetView(view)
     panel.details:SetShown(view == "items")
     panel.historyDetails:SetShown(view == "history")
     for _, tab in ipairs(panel.tabs) do
-        if view == tab.view then
-            PanelTemplates_SelectTab(tab)
-            -- A second click on an open detail tab still collapses the tracker.
-            if view then tab:Enable() end
-        else
-            PanelTemplates_DeselectTab(tab)
-        end
+        local selected = view == tab.view
+        tab.selection:SetShown(selected)
+        tab.label:SetTextColor(unpack(selected and colors.gold or muted))
     end
     farm.RefreshPanel()
     farm.RefreshHistory()
@@ -540,7 +538,7 @@ local function PositionScaleEditor()
     local top = (y + panel:GetHeight() / 2) * scale
     local editorY = top + 8
     if editorY + scaleEditor:GetHeight() > UIParent:GetHeight() then
-        editorY = (y - panel:GetHeight() / 2 - 30) * scale - scaleEditor:GetHeight() - 8
+        editorY = (y - panel:GetHeight() / 2) * scale - scaleEditor:GetHeight() - 8
     end
     scaleEditor:ClearAllPoints()
     scaleEditor:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", x * scale, editorY)
@@ -585,7 +583,7 @@ function farm.CreatePanel(db)
     panel:SetSize(WIDTH, COMPACT_HEIGHT)
     panel:SetFrameStrata("MEDIUM")
     panel:SetClampedToScreen(true)
-    panel:SetClampRectInsets(-6, 6, 9, -30)
+    panel:SetClampRectInsets(-6, 6, 9, -6)
     panel:SetMovable(true)
     ApplyScale(db.scalePercent)
     OpaqueBase(panel)
@@ -646,16 +644,21 @@ function farm.CreatePanel(db)
     panel.reset:SetPoint("TOPRIGHT", -INSET, -182)
     Hint(panel.reset, "Reset session", "Discard the current session.")
 
+    local navigation = Inset(NAV_TOP, NAV_HEIGHT)
+    local tabWidth = (DETAIL_WIDTH - 8) / 3
     panel.tabs = {}
     for index, entry in ipairs({{false, "Session"}, {"items", "Items"}, {"history", "History"}}) do
         local view, title = unpack(entry)
-        local tab = CreateFrame("Button", "FarmPulseViewTab" .. index, panel, "PanelTabButtonTemplate")
+        local x = 4 + (index - 1) * tabWidth
+        if index > 1 then Divider(navigation, x) end
+        local tab = CreateFrame("Button", "FarmPulseViewTab" .. index, navigation)
+        tab:SetPoint("TOPLEFT", x, -4)
+        tab:SetSize(tabWidth, NAV_HEIGHT - 8)
+        tab:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        tab.selection = Atlas(tab, "ARTWORK", "auctionhouse-nav-button-select")
+        tab.selection:SetBlendMode("ADD")
+        tab.label = Text(tab, "GameFontHighlight", "CENTER", 0, 0, muted, title)
         tab.view = view
-        tab:SetID(index)
-        tab:SetText(title)
-        PanelTemplates_TabResize(tab, 0, 86)
-        if index == 1 then tab:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 19, -28)
-        else tab:SetPoint("LEFT", panel.tabs[index - 1], "RIGHT", 10, 0) end
         tab:SetScript("OnClick", function() ToggleView(view) end)
         panel.tabs[index] = tab
     end

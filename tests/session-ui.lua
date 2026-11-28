@@ -8,7 +8,7 @@ local function widget(name)
     return w
 end
 for _, method in ipairs({"SetFrameStrata","SetClampRectInsets","SetAllPoints","StopMovingOrSizing",
-    "SetMovable","SetClampedToScreen","SetColorTexture","SetTextColor","SetTexture","SetTexCoord",
+    "SetMovable","SetClampedToScreen","SetColorTexture","SetTextColor","SetTexture","SetTexCoord","SetHighlightTexture",
     "SetAtlas","SetBlendMode","SetJustifyH","SetWordWrap","SetScrollChild","UpdateScrollChildRect",
     "RegisterForDrag","EnableMouse","SetID","SetShadowColor","SetShadowOffset","SetDisabledFontObject",
     "SetTitle","SetPortraitToAsset","SetHyperlink","SetOwner","AddLine","AddDoubleLine","SetNormalFontObject"}) do
@@ -72,18 +72,12 @@ function CreateFrame(_,name,parent,template)
     w.parent,w.template=parent,template
     if template=="PortraitFrameTemplate" then w.TitleContainer,w.CloseButton=widget(),widget() end
     if template=="ColumnDisplayButtonShortTemplate" then w.Text=widget() end
-    if template=="PanelTabButtonTemplate" then
-        for _,k in ipairs({"Left","Right","Middle","LeftActive","MiddleActive","RightActive","Text"}) do w[k]=widget() end
-    end
     frames[#frames+1]=w
     return w
 end
 local function emit(event, ...)
     for _,w in ipairs(frames) do if w.events[event] then w.scripts.OnEvent(w,event,...) end end
 end
-function PanelTemplates_TabResize(w,_,width) w:SetWidth(width) end
-function PanelTemplates_SelectTab(w) w:Disable() end
-function PanelTemplates_DeselectTab(w) w:Enable() end
 function GetTime() return now end
 function GetRealZoneText() return "Azshara" end
 function GetSubZoneText() return "Legash Encampment" end
@@ -109,8 +103,28 @@ emit("PLAYER_LOGIN")
 local p=FarmPulsePanel
 assert(p.template=="PortraitFrameTemplate" and p.run.template=="UIPanelButtonTemplate")
 assert(p.details.template=="InsetFrameTemplate" and p.details.shown and FarmPulseDB.view=="items")
+local function checkNavigation(selected, detail)
+    local bar=p.tabs[1].parent
+    local top=-bar.anchor[3]
+    assert(bar.parent==p and bar.anchor[1]=="TOPLEFT" and bar.anchor[2]>0)
+    assert(bar.anchor[2]+bar.width<p.width)
+    assert(top>-p.run.anchor[3]+p.run.height and top+bar.height<p.height)
+    if detail then
+        assert(-detail.anchor[3]>top+bar.height and -detail.anchor[3]+detail.height<p.height)
+    end
+    local previousRight=0
+    for i,tab in ipairs(p.tabs) do
+        local x,y=tab.anchor[2],-tab.anchor[3]
+        assert(tab.parent==bar and tab.anchor[1]=="TOPLEFT")
+        assert(x>=previousRight and x+tab.width<bar.width and y>0 and y+tab.height<bar.height)
+        assert(tab.selection.shown==(i==selected))
+        previousRight=x+tab.width
+    end
+end
+checkNavigation(2,p.details)
 p.tabs[2]:Click()
 assert(FarmPulseDB.view==false and not p.details.shown and p.status.text=="Ready")
+checkNavigation(1)
 p.run:Click()
 assert(p.status.text=="Tracking" and p.run.text=="Pause")
 emit("CHAT_MSG_LOOT","You receive loot: |Hitem:2770:0|h[Ore]|hx2.")
@@ -129,6 +143,7 @@ now=63
 StaticPopupDialogs.FARM_PULSE_FINISH.OnAccept()
 assert(#farm.History()==1 and farm.History()[1].total==1000 and farm.History()[1].elapsed==10)
 p.tabs[3]:Click()
+checkNavigation(3,p.historyDetails)
 p.historySpots:Click()
 assert(p.historyRate.Text.text=="Avg. gold / h" and not p.historyTime.shown and not p.historySort.shown)
 p.historySessions:Click()
