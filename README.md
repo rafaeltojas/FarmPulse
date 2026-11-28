@@ -8,6 +8,12 @@ Track the estimated gold per hour of a farming session in World of Warcraft Fore
 2. Extract the **FarmPulse** folder into `World of Warcraft\_forever_\Interface\AddOns\`.
 3. Open the tracker with the minimap button or `/farmpulse`. Drag its title bar to move it.
 
+## Resize the tracker
+
+Open the game's **Edit Mode** from the **Esc** menu. The **Farm Pulse scale** slider previews sizes from **60% to 150%** in steps of 5%. Choose **Reset to 100%** to restore the original size. Scale is saved immediately for the current character. If the tracker was hidden, it appears for the preview and hides again when you leave Edit Mode.
+
+During normal play, right-click the tracker's title bar or type `/farmpulse scale` to open the same slider. To set a size directly, type a percentage such as `/farmpulse scale 85`.
+
 ## Track a session
 
 Click **Start session** while farming. **Pause** and **Resume** control the active time. The tracker adds looted coins to the estimated value of items you loot or gather. It uses the higher of the vendor price and the last available Auctionator quote for eligible items. Poor-quality and soulbound-on-pickup items use vendor value. Auctionator is optional.

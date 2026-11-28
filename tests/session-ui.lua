@@ -7,14 +7,34 @@ local function widget(name)
     if name then _G[name] = w end
     return w
 end
-for _, method in ipairs({"SetPoint","ClearAllPoints","SetFrameStrata","SetClampRectInsets","SetAllPoints",
+for _, method in ipairs({"SetFrameStrata","SetClampRectInsets","SetAllPoints","StopMovingOrSizing",
     "SetMovable","SetClampedToScreen","SetColorTexture","SetTextColor","SetTexture","SetTexCoord",
     "SetAtlas","SetBlendMode","SetJustifyH","SetWordWrap","SetScrollChild","UpdateScrollChildRect",
     "RegisterForDrag","EnableMouse","SetID","SetShadowColor","SetShadowOffset","SetDisabledFontObject",
     "SetTitle","SetPortraitToAsset","SetHyperlink","SetOwner","AddLine","AddDoubleLine","SetNormalFontObject"}) do
     methods[method] = noop
 end
-function methods:GetCenter() return 100,100 end
+function methods:SetScale(value) self.scale=value end
+function methods:GetScale() return self.scale or 1 end
+function methods:GetEffectiveScale() return self:GetScale() * (self.parent and self.parent:GetEffectiveScale() or 1) end
+function methods:SetPoint(...) self.anchor={...} end
+function methods:ClearAllPoints() self.anchor,self.dragCenter=nil,nil end
+function methods:GetCenter()
+    if self.dragCenter then return unpack(self.dragCenter) end
+    if self.anchor and self.anchor[1]=="CENTER" and self.anchor[2]==UIParent then
+        local x,y=UIParent:GetCenter()
+        return x/self:GetScale()+self.anchor[4],y/self:GetScale()+self.anchor[5]
+    end
+    return self:GetWidth()/2,self:GetHeight()/2
+end
+function methods:SetMinMaxValues(lo,hi) self.min,self.max=lo,hi end
+function methods:SetValueStep(step) self.step=step end
+function methods:GetValue() return self.value end
+function methods:SetValue(value)
+    if self.value==value then return end
+    self.value=value
+    if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,value) end
+end
 function methods:GetWidth() return self.width or 14 end
 function methods:GetHeight() return self.height or 14 end
 function methods:GetStringWidth() return 35 end
@@ -71,6 +91,11 @@ time=function() return 1000+now end
 date=os.date
 UIParent,GameTooltip=widget(),widget()
 UIParent:SetSize(1920,1080)
+UIParent:SetScale(0.8)
+local callbacks={}
+EventRegistry={RegisterCallback=function(_,event,fn,owner)
+    callbacks[event]=function() fn(owner) end
+end}
 StaticPopupDialogs,SlashCmdList,ITEM_QUALITY_COLORS={},{},{}
 C_Timer={After=function(_,fn) fn() end,NewTicker=noop}
 LOOT_ITEM_SELF_MULTIPLE="You receive loot: %sx%d."
@@ -116,3 +141,62 @@ assert(FarmPulseDB.hidden)
 SlashCmdList.FARMPULSE()
 assert(p.shown and not FarmPulseDB.hidden and FarmPulseDB.x==42)
 print("PASS session, pause, loot valuation, feed expiry, history, navigation and saved settings")
+
+local function closeEnough(a,b) return math.abs(a-b)<0.00001 end
+local function checkCenter(frame,x,y)
+    local cx,cy=frame:GetCenter()
+    local scale=frame:GetEffectiveScale()/UIParent:GetEffectiveScale()
+    assert(closeEnough(cx*scale,x) and closeEnough(cy*scale,y))
+end
+assert(p:GetScale()==1 and FarmPulseDB.scalePercent==100)
+local session=FarmPulseDB.session
+p.CloseButton:Click()
+callbacks["EditMode.Enter"]()
+assert(p.shown and FarmPulseDB.hidden)
+local slider,reset,done
+for _,w in ipairs(frames) do
+    if w.template=="MinimalSliderTemplate" then slider=w end
+    if w.text=="Reset to 100%" then reset=w end
+    if w.text=="Done" then done=w end
+end
+local editor=slider.parent
+assert(editor.shown and editor:GetScale()==1 and slider.min==60 and slider.max==150 and slider.step==5)
+local fixedAnchor=editor.anchor
+slider:SetValue(75)
+assert(p:GetScale()==0.75 and FarmPulseDB.scalePercent==75 and editor.percent.text=="75%")
+assert(editor.anchor==fixedAnchor and FarmPulseDB.session==session)
+checkCenter(p,1002,570)
+p.dragCenter={1100,700}
+p.TitleContainer.scripts.OnDragStop()
+assert(closeEnough(FarmPulseDB.x,-135) and closeEnough(FarmPulseDB.y,-15))
+reset:Click()
+assert(p:GetScale()==1 and slider.value==100)
+checkCenter(p,825,525)
+callbacks["EditMode.Exit"]()
+assert(not p.shown and FarmPulseDB.hidden and not editor.shown)
+SlashCmdList.FARMPULSE("scale 85%")
+assert(not p.shown and FarmPulseDB.scalePercent==85)
+SlashCmdList.FARMPULSE("scale")
+assert(p.shown and editor.shown and not FarmPulseDB.hidden and slider.value==85)
+done:Click()
+assert(p.shown and not editor.shown)
+p.TitleContainer.scripts.OnMouseUp(p.TitleContainer,"RightButton")
+assert(editor.shown)
+callbacks["EditMode.Enter"]()
+callbacks["EditMode.Exit"]()
+assert(p.shown and not editor.shown and not FarmPulseDB.hidden)
+for _,case in ipairs({{"12",60},{"999",150},{"83",85}}) do
+    SlashCmdList.FARMPULSE("scale "..case[1])
+    assert(FarmPulseDB.scalePercent==case[2])
+end
+checkCenter(p,825,525)
+p.CloseButton:Click()
+-- Recreate the addon namespace/UI with only character settings carried forward.
+EditModeManagerFrame={IsEditModeActive=function() return true end}
+assert(loadfile("Panel.lua"))("FarmPulse",farm)
+farm.CreatePanel(FarmPulseDB)
+assert(FarmPulsePanel.shown and FarmPulseDB.hidden and FarmPulsePanel:GetScale()==0.85)
+checkCenter(FarmPulsePanel,825,525)
+callbacks["EditMode.Exit"]()
+assert(not FarmPulsePanel.shown and FarmPulseDB.hidden)
+print("PASS Edit Mode preview, title menu, native slider, reset, bounds, scaled dragging and reload")

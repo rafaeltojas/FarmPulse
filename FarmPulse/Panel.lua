@@ -11,6 +11,8 @@ local LOOT_WIDTH, LOOT_ROW_HEIGHT = 313, 24
 local LOOT_LIFETIME, LOOT_FADE = 6, 1.25
 local LOOT_SCREEN_X, LOOT_SCREEN_Y = 600 / 2560, 536 / 1440
 local panel, settings
+local scaleEditor, inEditMode
+local MIN_SCALE, MAX_SCALE, SCALE_STEP = 60, 150, 5
 local rows, historyRows = {}, {}
 local lootFeed, activeLoot, reusableLoot = nil, {}, {}
 local stats, refreshQueued, lastQuoteAt
@@ -512,6 +514,70 @@ local function Column(header, title, left, right, align)
     return cell
 end
 
+-- Position is saved in UIParent units so resizing the tracker keeps its center.
+local function AnchorPanel()
+    local scale = panel:GetScale()
+    panel:ClearAllPoints()
+    panel:SetPoint("CENTER", UIParent, "CENTER", (settings.x or 220) / scale, (settings.y or 100) / scale)
+end
+
+local function ApplyScale(percent)
+    percent = math.floor((tonumber(percent) or 100) / SCALE_STEP + 0.5) * SCALE_STEP
+    percent = math.max(MIN_SCALE, math.min(MAX_SCALE, percent))
+    settings.scalePercent = percent
+    panel:SetScale(percent / 100)
+    AnchorPanel()
+    if scaleEditor then
+        scaleEditor.percent:SetText(percent .. "%")
+        if scaleEditor.slider:GetValue() ~= percent then scaleEditor.slider:SetValue(percent) end
+    end
+end
+
+local function PositionScaleEditor()
+    local x, y = panel:GetCenter()
+    if not x then return end
+    local scale = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local top = (y + panel:GetHeight() / 2) * scale
+    local editorY = top + 8
+    if editorY + scaleEditor:GetHeight() > UIParent:GetHeight() then
+        editorY = (y - panel:GetHeight() / 2 - 30) * scale - scaleEditor:GetHeight() - 8
+    end
+    scaleEditor:ClearAllPoints()
+    scaleEditor:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", x * scale, editorY)
+end
+
+local function ShowScaleEditor()
+    panel:Show()
+    if not scaleEditor then
+        -- Keep the slider at UI scale and stationary while dragging its thumb.
+        local editor = CreateFrame("Frame", nil, UIParent, "InsetFrameTemplate")
+        editor:SetSize(272, 76)
+        editor:SetClampedToScreen(true)
+        editor:SetFrameStrata("DIALOG")
+        editor:EnableMouse(true)
+        OpaqueBase(editor)
+        Text(editor, "GameFontNormal", "TOPLEFT", 10, -8, colors.gold, "Farm Pulse scale")
+        editor.percent = Text(editor, "GameFontHighlight", "TOPRIGHT", -10, -8, white)
+        editor.slider = CreateFrame("Slider", nil, editor, "MinimalSliderTemplate")
+        editor.slider:SetPoint("TOPLEFT", 12, -26)
+        editor.slider:SetPoint("TOPRIGHT", -12, -26)
+        editor.slider:SetMinMaxValues(MIN_SCALE, MAX_SCALE)
+        editor.slider:SetValueStep(SCALE_STEP)
+        editor.slider:SetScript("OnValueChanged", function(_, value)
+            if value ~= settings.scalePercent then ApplyScale(value) end
+        end)
+        local reset = Button(editor, "Reset to 100%", 110, 22, function() ApplyScale(100) end)
+        reset:SetPoint("BOTTOMLEFT", 8, 4)
+        local done = Button(editor, "Done", 65, 22, function() editor:Hide() end)
+        done:SetPoint("BOTTOMRIGHT", -8, 4)
+        scaleEditor = editor
+    end
+    scaleEditor.percent:SetText(settings.scalePercent .. "%")
+    scaleEditor.slider:SetValue(settings.scalePercent)
+    PositionScaleEditor()
+    scaleEditor:Show()
+end
+
 function farm.CreatePanel(db)
     settings = db
     panel = CreateFrame("Frame", "FarmPulsePanel", UIParent, "PortraitFrameTemplate")
@@ -521,7 +587,7 @@ function farm.CreatePanel(db)
     panel:SetClampedToScreen(true)
     panel:SetClampRectInsets(-6, 6, 9, -30)
     panel:SetMovable(true)
-    panel:SetPoint("CENTER", UIParent, "CENTER", db.x or 220, db.y or 100)
+    ApplyScale(db.scalePercent)
     OpaqueBase(panel)
     panel:SetTitle("Farm Pulse")
     panel:SetPortraitToAsset("Interface\\Icons\\INV_Pick_02")
@@ -539,7 +605,14 @@ function farm.CreatePanel(db)
             panel:StopMovingOrSizing()
             local x, y = panel:GetCenter()
             local centerX, centerY = UIParent:GetCenter()
-            db.x, db.y = x - centerX, y - centerY
+            if not x or not centerX then return end
+            local scale = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            db.x, db.y = x * scale - centerX, y * scale - centerY
+            AnchorPanel()
+            if scaleEditor and scaleEditor:IsShown() then PositionScaleEditor() end
+        end)
+        handle:HookScript("OnMouseUp", function(_, button)
+            if button == "RightButton" then ShowScaleEditor() end
         end)
     end
     panel.zone = Text(drag, "GameFontHighlightSmall", "LEFT", 0, 0, muted, nil, 207)
@@ -626,12 +699,30 @@ function farm.CreatePanel(db)
     if db.view == nil then db.view = db.expanded and "items" or false end
     SetView(db.view)
     panel:SetScript("OnShow", function()
-        db.hidden = false
+        if not inEditMode then db.hidden = false end
         farm.RefreshPanel()
         farm.RefreshHistory()
     end)
-    panel:SetScript("OnHide", function() db.hidden = true end)
+    panel:SetScript("OnHide", function()
+        if not inEditMode then db.hidden = true end
+        if scaleEditor then scaleEditor:Hide() end
+    end)
     if not db.hidden then panel:Show() end
+    local function EnterEditMode()
+        inEditMode = true
+        ShowScaleEditor()
+    end
+    local function ExitEditMode()
+        if not inEditMode then return end
+        scaleEditor:Hide()
+        panel:SetShown(not db.hidden)
+        inEditMode = false
+    end
+    if EventRegistry then
+        EventRegistry:RegisterCallback("EditMode.Enter", EnterEditMode, panel)
+        EventRegistry:RegisterCallback("EditMode.Exit", ExitEditMode, panel)
+        if EditModeManagerFrame and EditModeManagerFrame:IsEditModeActive() then EnterEditMode() end
+    end
     C_Timer.NewTicker(1, function()
         if not panel:IsShown() then return end
         if GetTime() - lastQuoteAt >= 8 then farm.RefreshPanel()
@@ -640,8 +731,16 @@ function farm.CreatePanel(db)
 end
 
 SLASH_FARMPULSE1 = "/farmpulse"
-SlashCmdList.FARMPULSE = function()
-    if panel then panel:SetShown(not panel:IsShown()) end
+SlashCmdList.FARMPULSE = function(message)
+    if not panel then return end
+    local command, value = (message or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+    if command == "scale" then
+        if value == "" then ShowScaleEditor()
+        elseif value:match("^%d+%%?$") then ApplyScale(tonumber((value:gsub("%%", ""))))
+        else print("Farm Pulse: /farmpulse scale [60-150]") end
+    else
+        panel:SetShown(not panel:IsShown())
+    end
 end
 
 farm.RegisterMinimapLauncher("Farm Pulse", "Interface\\Icons\\INV_Pick_02", 180,
