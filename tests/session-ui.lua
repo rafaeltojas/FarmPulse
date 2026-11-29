@@ -93,6 +93,8 @@ end}
 StaticPopupDialogs,SlashCmdList,ITEM_QUALITY_COLORS={},{},{}
 C_Timer={After=function(_,fn) fn() end,NewTicker=noop}
 LOOT_ITEM_SELF_MULTIPLE="You receive loot: %sx%d."
+LOOT_ITEM_SELF="You receive loot: %s."
+LOOT_ITEM_PUSHED_SELF="You receive item: %s."
 YOU_LOOT_MONEY="You loot %s"
 SILVER_AMOUNT="%d Silver"
 C_Item={GetItemInfo=function(link) return "Ore",link,1,50,1,"","",20,"",42,250,0,0,0 end}
@@ -122,6 +124,21 @@ local function checkNavigation(selected, detail)
     end
 end
 checkNavigation(2,p.details)
+local ore="|Hitem:2770:0|h[Ore]|h"
+p.CloseButton:Click()
+emit("CHAT_MSG_LOOT","Someone receives loot: "..ore..".")
+emit("CHAT_MSG_LOOT","You receive item: "..ore..".")
+emit("CHAT_MSG_MONEY","Someone loots 2 Silver")
+emit("ZONE_CHANGED_NEW_AREA")
+assert(not FarmPulseLootFeed)
+emit("CHAT_MSG_LOOT","You receive loot: "..ore..".")
+assert(FarmPulseLootFeed and FarmPulseLootFeed.shown and not p.shown)
+local idleItem=frames[#frames]
+assert(idleItem.parent==FarmPulseLootFeed and idleItem.name.text=="Ore")
+emit("CHAT_MSG_MONEY","You loot 2 Silver")
+assert(frames[#frames].parent==FarmPulseLootFeed and frames[#frames].name.text=="Coins")
+assert(not farm.HasSession() and not FarmPulseDB.session.lootLocation and #farm.History()==0)
+SlashCmdList.FARMPULSE()
 p.tabs[2]:Click()
 assert(FarmPulseDB.view==false and not p.details.shown and p.status.text=="Ready")
 checkNavigation(1)
@@ -137,7 +154,12 @@ p.tabs[2]:Click()
 assert(not p.empty.shown)
 p.run:Click()
 assert(p.status.text=="Paused" and farm.Elapsed()==7)
+emit("CHAT_MSG_LOOT","You receive loot: "..ore.."x3.")
+emit("CHAT_MSG_MONEY","You loot 5 Silver")
+assert(FarmPulseLootFeed.shown and farm.Summary().quantity==2 and farm.Summary().money==200)
 now=60
+FarmPulseLootFeed.scripts.OnUpdate()
+assert(not FarmPulseLootFeed.shown)
 p.run:Click()
 now=63
 StaticPopupDialogs.FARM_PULSE_FINISH.OnAccept()

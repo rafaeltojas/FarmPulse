@@ -16,6 +16,8 @@ During normal play, right-click the tracker's title bar or type `/farmpulse scal
 
 ## Track a session
 
+Personal loot and coins appear on the left for six seconds, even with the tracker closed or the session paused. Only loot collected during an active session contributes to its totals.
+
 Click **Start session** while farming. **Pause** and **Resume** control the active time. The tracker adds looted coins to the estimated value of items you loot or gather. It uses the higher of the vendor price and the last available Auctionator quote for eligible items. Poor-quality and soulbound-on-pickup items use vendor value. Auctionator is optional.
 
 Use the navigation bar inside the tracker to switch between **Session**, **Items** and **History**. **Items** shows quantities, pricing sources and item tooltips. **Save session** records the location, active time, total value and estimated gold per hour for this character. In **History**, choose **Sessions** to browse individual runs or **By spot** to compare locations by total gold divided by total active time. Click **Session** or click the active detail tab again to return to the compact view.

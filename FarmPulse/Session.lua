@@ -39,7 +39,10 @@ for _, key in ipairs({
     "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_BONUS_ROLL_SELF",
 }) do
     local matcher = CompileFormat(_G[key], true)
-    if matcher then lootFormats[#lootFormats + 1] = matcher end
+    if matcher then
+        -- The generic "You receive item" message also covers non-loot rewards.
+        lootFormats[#lootFormats + 1] = { match = matcher, isLoot = not key:find("PUSHED", 1, true) }
+    end
 end
 
 local moneyFormats = {}
@@ -222,23 +225,23 @@ function farm.FinishSession()
     farm.RefreshHistory()
 end
 
-local function RecordItem(message)
-    for _, match in ipairs(lootFormats) do
-        local link, quantity = match(message)
+local function HandleItem(message)
+    for _, format in ipairs(lootFormats) do
+        local link, quantity = format.match(message)
         if link then
+            if not session.active and not format.isLoot then return end
             local key = link:match("|H(item:[^|]+)|h")
             local id = key and tonumber(key:match("^item:(%d+)"))
             if not id then return end
-            local item = session.items[key]
-            if not item then
-                item = { id = id, link = link, quantity = 0 }
-                session.items[key] = item
-            end
             local received = tonumber(quantity) or 1
-            item.quantity = item.quantity + received
-            TrackLootLocation()
-            farm.ShowLoot(farm.DescribeLoot(item, received))
-            farm.QueuePanelRefresh()
+            local item = session.active and session.items[key] or { id = id, link = link, quantity = 0 }
+            if session.active then
+                item.quantity = item.quantity + received
+                session.items[key] = item
+                TrackLootLocation()
+                farm.QueuePanelRefresh()
+            end
+            if format.isLoot then farm.ShowLoot(farm.DescribeLoot(item, received)) end
             return
         end
     end
@@ -269,16 +272,18 @@ events:SetScript("OnEvent", function(_, event, message)
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
         farm.QueuePanelRefresh()
-    elseif session.active and (not canaccessvalue or canaccessvalue(message)) and type(message) == "string" then
+    elseif (not canaccessvalue or canaccessvalue(message)) and type(message) == "string" then
         if event == "CHAT_MSG_LOOT" then
-            RecordItem(message)
+            HandleItem(message)
         elseif event == "CHAT_MSG_MONEY" then
             local amount = ReadLootCoins(message)
             if amount > 0 then
-                session.money = session.money + amount
-                TrackLootLocation()
+                if session.active then
+                    session.money = session.money + amount
+                    TrackLootLocation()
+                    farm.QueuePanelRefresh()
+                end
                 farm.ShowLoot({ name = "Coins", icon = "Interface\\MoneyFrame\\UI-GoldIcon", total = amount })
-                farm.QueuePanelRefresh()
             end
         end
     end
