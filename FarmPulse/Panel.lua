@@ -44,6 +44,13 @@ local function HourlyRate(total, elapsed)
     return elapsed >= 1 and total * 3600 / elapsed or 0
 end
 
+local function XPText(value)
+    if not value then return "—" end
+    if value >= 1000000 then return ("%.1fm"):format(value / 1000000) end
+    if value >= 1000 then return ("%.1fk"):format(value / 1000) end
+    return tostring(math.floor(value + 0.5))
+end
+
 local function Text(parent, template, anchor, x, y, color, text, width)
     local label = parent:CreateFontString(nil, "OVERLAY", template)
     label:SetPoint(anchor, parent, anchor, x, y)
@@ -220,6 +227,17 @@ local function UpdateHeader()
     local total = stats.money + stats.value
     local active = farm.IsActive()
     local hasSession = farm.HasSession()
+    local progress = settings.layout == "minimal" and panel.mini.progress or panel.standard.progress
+    local daily, slots, wait = farm.DungeonStatus()
+    progress.values[1]:SetText(tostring(daily))
+    progress.values[2]:SetText(("%d · %02d:%02d"):format(slots, math.floor(wait / 60), wait % 60))
+    if progress.leveling then
+        local rate, left, pull, eta = farm.XPStatus(elapsed)
+        progress.values[3]:SetText(XPText(rate))
+        progress.values[4]:SetText(XPText(left))
+        progress.values[5]:SetText(pull and tostring(pull) or "—")
+        progress.values[6]:SetText(eta and Clock(eta) or "—")
+    end
     if settings.layout == "minimal" then
         local mini = panel.mini
         mini.rate:SetText(elapsed >= 1 and Money(HourlyRate(total, elapsed)) or "—")
@@ -367,6 +385,10 @@ local function MakeHistoryRow(index)
             GameTooltip:AddDoubleLine("Total active time", Clock(entry.elapsed), unpack(muted, 1, 3))
         else
             GameTooltip:AddLine("Finished " .. date("%Y-%m-%d %H:%M", entry.endedAt), unpack(muted, 1, 3))
+            if entry.xp then
+                GameTooltip:AddDoubleLine("Session XP", XPText(entry.xp))
+                GameTooltip:AddDoubleLine("XP / hour", XPText(HourlyRate(entry.xp, entry.xpTime or entry.elapsed)))
+            end
         end
         if (entry.pending or 0) > 0 then
             GameTooltip:AddLine(entry.pending .. " item units were missing a value when saved", 1, 0.76, 0.38)
@@ -446,7 +468,8 @@ end
 
 local function MiniOffset()
     if settings.layout ~= "minimal" then return 0, 0 end
-    return (panel:GetWidth() - MINI_WIDTH) / 2, -(panel:GetHeight() - MINI_HEIGHT) / 2
+    local height = panel.mini and panel.mini:GetHeight() or MINI_HEIGHT
+    return (panel:GetWidth() - MINI_WIDTH) / 2, -(panel:GetHeight() - height) / 2
 end
 
 local function AnchorPanel()
@@ -459,7 +482,18 @@ end
 local function SetView(view)
     settings.view = view
     local minimal = settings.layout == "minimal"
-    local base = minimal and MINI_HEIGHT or COMPACT_HEIGHT
+    local leveling = farm.IsLeveling()
+    local progress = minimal and panel.mini.progress or panel.standard.progress
+    local count = leveling and 6 or 2
+    local extra = math.ceil(count / progress.columns) * 16 + 4
+    progress:SetHeight(extra)
+    progress.leveling = leveling
+    for index = 3, 6 do
+        progress.labels[index]:SetShown(leveling)
+        progress.values[index]:SetShown(leveling)
+    end
+    local base = (minimal and MINI_HEIGHT or COMPACT_HEIGHT) + extra
+    if minimal then panel.mini:SetHeight(base) end
     local height = base
     if view then height = height + TABLE_HEADER_HEIGHT + LIST_HEIGHT + INSET end
     if view == "history" then height = height + HISTORY_CONTROLS_HEIGHT end
@@ -483,6 +517,39 @@ local function SetView(view)
     end
     farm.RefreshPanel()
     farm.RefreshHistory()
+end
+
+function farm.RefreshProgressLayout()
+    if panel and panel.mini and panel.mini.progress then SetView(settings.view) end
+end
+
+local function ProgressBlock(parent, width, columns, x, y)
+    local block = CreateFrame("Frame", nil, parent)
+    block:SetPoint("TOPLEFT", x, -y)
+    block:SetWidth(width)
+    block:EnableMouse(true)
+    block.columns, block.labels, block.values = columns, {}, {}
+    local cell = width / columns
+    for index, name in ipairs({"Runs / 24h", "Resets / h", "XP / hour", "XP left", "Last pull", "Level in"}) do
+        local col = (index - 1) % columns
+        local row = -3 - math.floor((index - 1) / columns) * 16
+        block.labels[index] = Text(block, "GameFontHighlightSmall", "TOPLEFT", col * cell + 2, row, muted, name)
+        local label = Text(block, "GameFontHighlightSmall", "TOPRIGHT", -(columns - col - 1) * cell - 2, row, white)
+        block.values[index] = label
+    end
+    block:SetScript("OnEnter", function(self)
+        local _, _, _, dungeon = farm.DungeonStatus()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(dungeon or "Dungeon entries")
+        GameTooltip:AddLine("Runs / 24h counts observed dungeon entries on this character.", 1, 1, 1, true)
+        GameTooltip:AddLine("Resets / h shows estimated entries left for the current or last dungeon and time until a slot returns.", 1, 1, 1, true)
+        if self.leveling then
+            GameTooltip:AddLine("XP / hour and time to level use active session time. Last pull shows XP from your last combat.", 1, 1, 1, true)
+        end
+        GameTooltip:Show()
+    end)
+    block:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    return block
 end
 
 local function ToggleView(view)
@@ -693,8 +760,11 @@ function farm.CreatePanel(db)
     mini.total = MiniLabel("GameFontHighlightSmall", 9, 62, white, nil, MINI_WIDTH - 18)
     MiniLabel("GameFontHighlightSmall", 9, 83, muted, "Time")
     mini.timer = Text(mini, "GameFontHighlightSmall", "TOPRIGHT", -9, -83, muted)
-    local divider = mini:CreateTexture(nil, "BORDER")
-    divider:SetPoint("TOPLEFT", 9, -102)
+    local controls = CreateFrame("Frame", nil, mini)
+    controls:SetSize(MINI_WIDTH, 50)
+    controls:SetPoint("BOTTOMLEFT")
+    local divider = controls:CreateTexture(nil, "BORDER")
+    divider:SetPoint("TOPLEFT", 9, 0)
     divider:SetSize(MINI_WIDTH - 18, 1)
     divider:SetColorTexture(0.72, 0.57, 0.35, 0.35)
     miniHeader:SetScript("OnEnter", function(self)
@@ -713,8 +783,8 @@ function farm.CreatePanel(db)
         GameTooltip:Show()
     end)
     miniHeader:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-    local function MiniButton(title, x, y, width, click)
-        local button = CreateFrame("Button", nil, mini)
+    local function MiniButton(title, x, y, width, click, parent)
+        local button = CreateFrame("Button", nil, parent or controls)
         button:SetSize(width, 20)
         button:SetPoint("TOPLEFT", x, -y)
         button:SetNormalFontObject("GameFontNormalSmall")
@@ -724,8 +794,8 @@ function farm.CreatePanel(db)
         button:SetScript("OnClick", click)
         return button
     end
-    mini.close = MiniButton("×", MINI_WIDTH - 22, 2, 20, Close)
-    mini.run = MiniButton("Start", 3, 105, 48, farm.ToggleSession)
+    mini.close = MiniButton("×", MINI_WIDTH - 22, 2, 20, Close, mini)
+    mini.run = MiniButton("Start", 3, 3, 48, farm.ToggleSession)
 
     local summary = Inset(55, 55)
     Divider(summary, 222)
@@ -747,7 +817,7 @@ function farm.CreatePanel(db)
         StaticPopup_Show("FARM_PULSE_FINISH")
     end
     panel.finish = Button(standard, "Save session", 123, 27, Save)
-    mini.finish = MiniButton("Save", 51, 105, 37, Save)
+    mini.finish = MiniButton("Save", 51, 3, 37, Save)
     panel.finish:SetPoint("LEFT", panel.run, "RIGHT", 7, 0)
     Hint(panel.finish, "Save session", "Finish tracking and save these results to History.")
     local function Reset()
@@ -755,13 +825,13 @@ function farm.CreatePanel(db)
         StaticPopup_Show("FARM_PULSE_RESET")
     end
     panel.reset = Button(standard, "Reset", 71, 27, Reset)
-    mini.reset = MiniButton("Reset", 88, 105, 45, Reset)
+    mini.reset = MiniButton("Reset", 88, 3, 45, Reset)
     panel.reset:SetPoint("TOPRIGHT", -INSET, -182)
     Hint(panel.reset, "Reset session", "Discard the current session.")
 
     local navigation = Inset(NAV_TOP, NAV_HEIGHT)
-    local items = MiniButton("Items", 5, 127, 61, function() ToggleView("items") end)
-    local history = MiniButton("History", 68, 127, 63, function() ToggleView("history") end)
+    local items = MiniButton("Items", 5, 25, 61, function() ToggleView("items") end)
+    local history = MiniButton("History", 68, 25, 63, function() ToggleView("history") end)
     items.view, history.view = "items", "history"
     mini.tabs = {items, history}
     local tabWidth = (DETAIL_WIDTH - 8) / 3
@@ -782,6 +852,8 @@ function farm.CreatePanel(db)
         panel.tabs[index] = tab
     end
 
+    mini.progress = ProgressBlock(mini, MINI_WIDTH - 14, 1, 7, 101)
+    standard.progress = ProgressBlock(standard, DETAIL_WIDTH, 2, INSET, COMPACT_HEIGHT - 5)
     local detailHeight = TABLE_HEADER_HEIGHT + LIST_HEIGHT
     panel.details = Inset(COMPACT_HEIGHT - 3, detailHeight + 7, panel)
     local itemsHeading
@@ -847,6 +919,8 @@ function farm.CreatePanel(db)
     end
     C_Timer.NewTicker(1, function()
         if not panel:IsShown() then return end
+        local progress = settings.layout == "minimal" and panel.mini.progress or panel.standard.progress
+        if progress.leveling ~= farm.IsLeveling() then SetView(settings.view); return end
         if GetTime() - lastQuoteAt >= 8 then farm.RefreshPanel()
         else UpdateHeader() end
     end)

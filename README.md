@@ -26,6 +26,12 @@ Click **Start session** while farming. **Pause** and **Resume** control the acti
 
 Use the navigation bar inside the tracker to switch between **Session**, **Items** and **History**. **Items** shows quantities, pricing sources and item tooltips. **Save session** records the location, active time, total value and estimated gold per hour for this character. In **History**, choose **Sessions** to browse individual runs or **By spot** to compare locations by total gold divided by total active time. Click **Session** or click the active detail tab again to return to the compact view.
 
+## XP and dungeon resets
+
+Both layouts show **XP / hour**, **XP left**, **Last pull** and **Level in** while your character is leveling. Start a session to measure XP from all sources, including quests. The rate and time-to-level estimate use active session time. Last pull counts XP gained during the most recent combat, including awards arriving just after combat ends. Level-capped characters see only the dungeon rows. Saved sessions with XP show the amount and rate in the History tooltip.
+
+**Runs / 24h** counts dungeon copies observed on this character over the past 24 hours. **Resets / h** shows available entries for the current or most recently visited dungeon, followed by the estimated time until one entry returns. The counter runs between sessions and survives logout. It recognizes confirmed resets and different instance copies when an NPC identifier is available. Re-entering the same observed copy uses the same entry. Runs before installation or while the addon was disabled can be missing. The hourly estimate follows the [Forever dungeon hotfix](https://us.forums.blizzard.com/en/wow/t/wow-forever-hotfixes-november-25-2026/2403040/14).
+
 ## Releases
 
 The version comes from `FarmPulse/FarmPulse.toc`. Pushing a new version to `main` runs the Lua 5.1 checks and publishes an installable ZIP. To build the same archive locally, run `python tools/package.py`.

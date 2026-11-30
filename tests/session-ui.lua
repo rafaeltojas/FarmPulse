@@ -82,6 +82,18 @@ local function emit(event, ...)
     for _,w in ipairs(frames) do if w.events[event] then w.scripts.OnEvent(w,event,...) end end
 end
 function GetTime() return now end
+local level, xp, maxXP, dungeon, npc = 60, 0, 0, nil, nil
+function UnitLevel() return level end
+function GetMaxPlayerLevel() return 60 end
+function UnitXP() return xp end
+function UnitXPMax() return maxXP end
+function UnitAffectingCombat() return false end
+function UnitGUID() return npc end
+function GetInstanceInfo()
+    if dungeon then return dungeon[1],dungeon[2],1,nil,5,nil,nil,dungeon[3] end
+    return "Azshara","none",0,nil,0,nil,nil,1
+end
+INSTANCE_RESET_SUCCESS="%s has been reset."
 function GetRealZoneText() return "Azshara" end
 function GetSubZoneText() return "Legash Encampment" end
 time=function() return 1000+now end
@@ -103,7 +115,7 @@ SILVER_AMOUNT="%d Silver"
 C_Item={GetItemInfo=function(link) return "Ore",link,1,50,1,"","",20,"",42,250,0,0,0 end}
 Auctionator={API={v1={GetAuctionPriceByItemID=function() return 400 end}}}
 FarmPulseDB={expanded=true, x=42, y=30}
-for _,m in ipairs({"Session","Minimap","Panel"}) do assert(loadfile(m..".lua"))("FarmPulse",farm) end
+for _,m in ipairs({"Progress","Session","Minimap","Panel"}) do assert(loadfile(m..".lua"))("FarmPulse",farm) end
 emit("PLAYER_LOGIN")
 local p=FarmPulsePanel
 assert(p.standard.template=="PortraitFrameTemplate" and p.standard.shown and not p.mini.shown and p.run.template=="UIPanelButtonTemplate")
@@ -251,7 +263,7 @@ for _,w in ipairs(frames) do
 end
 minimalButton:Click()
 assert(FarmPulseDB.layout=="minimal" and p.mini.shown and not p.standard.shown)
-assert(p.width==136 and p.height==152 and p.mini.template=="BackdropTemplate")
+assert(p.width==136 and p.height==188 and p.mini.template=="BackdropTemplate")
 assert(p.mini.backdrop.edgeSize==1 and p.mini.backdropColor[4]>0 and p.mini.backdropColor[4]<0.3)
 assert(p.mini.borderColor[4]>p.mini.backdropColor[4] and p.mini.borderColor[4]<1)
 assert(not p.mini.finish.enabled and not p.mini.reset.enabled)
@@ -266,7 +278,7 @@ assert(p.details.shown and not p.historyDetails.shown)
 p.mini.tabs[2]:Click()
 assert(p.historyDetails.shown and not p.details.shown)
 p.mini.tabs[2]:Click()
-assert(p.width==136 and p.height==152)
+assert(p.width==136 and p.height==188)
 checkCenter(p,825,525)
 local pendingPopup
 StaticPopup_Hide=noop
@@ -276,10 +288,94 @@ assert(pendingPopup=="FARM_PULSE_FINISH" and farm.IsActive())
 p.mini.reset:Click()
 assert(pendingPopup=="FARM_PULSE_RESET" and farm.IsActive())
 standardButton:Click()
-assert(FarmPulseDB.layout=="standard" and p.standard.shown and not p.mini.shown and p.width==380 and p.height==257)
+assert(FarmPulseDB.layout=="standard" and p.standard.shown and not p.mini.shown and p.width==380 and p.height==277)
 assert(p.timer.text=="00:00:30" and p.run.text=="Pause")
 SlashCmdList.FARMPULSE("layout minimal")
 assert(loadfile("Panel.lua"))("FarmPulse",farm)
 farm.CreatePanel(FarmPulseDB)
 assert(FarmPulsePanel.mini.shown and not FarmPulsePanel.standard.shown and FarmPulsePanel.mini.run.text=="Pause")
 print("PASS transparent minimal layout, session controls, details, saved layout and switching during a session")
+
+p=FarmPulsePanel
+assert(not p.mini.progress.labels[3].shown)
+level,xp,maxXP=10,900,1000
+farm.ResetSession()
+farm.RefreshProgressLayout()
+assert(p.mini.progress.labels[6].shown and p.height==252)
+farm.ToggleSession()
+emit("PLAYER_REGEN_DISABLED")
+xp=970
+emit("PLAYER_XP_UPDATE","player")
+xp=20
+emit("PLAYER_XP_UPDATE","player") -- XP wrapped before the level event.
+level,maxXP=11,1200
+emit("PLAYER_LEVEL_UP",11)
+emit("PLAYER_REGEN_ENABLED")
+xp=30
+emit("PLAYER_XP_UPDATE","player")
+now=now+60
+xp=50
+emit("PLAYER_XP_UPDATE","player") -- quest outside combat
+local rate,left,pull,eta=farm.XPStatus(farm.Elapsed())
+assert(rate==9000 and left==1150 and pull==130 and eta==460)
+farm.RefreshPanel()
+assert(p.mini.progress.values[3].text=="9.0k" and p.mini.progress.values[4].text==("%.1fk"):format(left/1000))
+farm.ToggleSession()
+xp=250
+emit("PLAYER_XP_UPDATE","player")
+now=now+200
+assert(FarmPulseDB.session.xp==150)
+farm.ToggleSession()
+assert(farm.XPStatus(farm.Elapsed())==9000)
+farm.FinishSession()
+assert(farm.History()[#farm.History()].xp==150)
+-- Dungeon tracking continues with no active farm session.
+local dm={"Dire Maul","party",429}
+local function zone(place)
+    dungeon,npc=place,nil
+    emit("PLAYER_ENTERING_WORLD")
+    emit("ZONE_CHANGED_NEW_AREA")
+end
+local function checkRuns(day,slots,wait)
+    local d,s,t=farm.DungeonStatus()
+    assert(d==day and s==slots and t==wait, ("dungeon counts: %d, %d, %d"):format(d,s,t))
+end
+zone({"Warsong Gulch","pvp",489})
+zone({"Molten Core","raid",409})
+checkRuns(0,5,0)
+zone(dm)
+npc="Creature-0-1-429-111-123-456"
+emit("PLAYER_TARGET_CHANGED")
+checkRuns(1,4,3600)
+zone(nil)
+emit("CHAT_MSG_SYSTEM","Cannot reset Dire Maul.")
+zone(dm)
+farm.InitDungeons(FarmPulseDB) -- Reload in the same dungeon.
+checkRuns(1,4,3600)
+zone(nil)
+zone(dm)
+npc="Creature-0-1-429-222-123-777"
+emit("NAME_PLATE_UNIT_ADDED","nameplate1")
+checkRuns(2,3,3600)
+zone(nil)
+zone(dm)
+npc="Creature-0-1-429-111-123-555"
+emit("PLAYER_TARGET_CHANGED")
+checkRuns(2,3,3600)
+for i=3,5 do
+    zone(nil)
+    emit("CHAT_MSG_SYSTEM","Dire Maul has been reset.")
+    emit("CHAT_MSG_SYSTEM","Dire Maul has been reset.")
+    zone(dm)
+end
+checkRuns(5,0,3600)
+zone({"Scholomance","party",289})
+checkRuns(6,4,3600)
+zone(dm)
+checkRuns(6,0,3600)
+farm.ResetSession()
+now=now+3600
+checkRuns(6,5,0)
+now=now+82800
+checkRuns(0,5,0)
+print("PASS XP rollover, combat and session boundaries, level cap, rolling dungeon windows, resets, re-entry and reload")

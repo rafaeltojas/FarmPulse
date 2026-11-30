@@ -1,11 +1,12 @@
 ## Interface: 16001
 ## Title: Farm Pulse
 ## Notes: Tracks farm value using Auctionator or vendor prices and saves finished sessions.
-## Version: 1.8.0
+## Version: 1.9.0
 ## IconTexture: Interface\Icons\INV_Pick_02
 ## OptionalDeps: Auctionator
 ## SavedVariablesPerCharacter: FarmPulseDB
 
+Progress.lua
 Session.lua
 Minimap.lua
 Panel.lua

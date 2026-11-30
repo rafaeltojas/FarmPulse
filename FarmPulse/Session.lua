@@ -59,6 +59,7 @@ end
 local gold = CompileFormat(GOLD_AMOUNT, false)
 local silver = CompileFormat(SILVER_AMOUNT, false)
 local copper = CompileFormat(COPPER_AMOUNT, false)
+local resetDungeon = CompileFormat(INSTANCE_RESET_SUCCESS, true)
 
 local function CoinAmount(text, matcher, icon)
     return tonumber(matcher and matcher(text)) or tonumber(text:match("(%d+)%s*|T[^|]-UI%-" .. icon .. "Icon[^|]-|t")) or 0
@@ -121,6 +122,7 @@ end
 
 function farm.ToggleSession()
     if session.active then
+        farm.SampleXP()
         SaveElapsed()
         startedAt = nil
         session.active = false
@@ -129,6 +131,7 @@ function farm.ToggleSession()
         startedAt = GetTime()
         session.active = true
     end
+    farm.TrackSessionXP(session)
     farm.RefreshPanel()
 end
 
@@ -136,6 +139,7 @@ function farm.ResetSession()
     session = NewSession()
     FarmPulseDB.session = session
     startedAt = nil
+    farm.TrackSessionXP(session)
     farm.RefreshPanel()
 end
 
@@ -210,6 +214,7 @@ end
 
 function farm.FinishSession()
     if not farm.HasSession() then return end
+    farm.SampleXP()
     local elapsed = farm.Elapsed()
     local stats = farm.Summary()
     local history = farm.History()
@@ -217,6 +222,8 @@ function farm.FinishSession()
         endedAt = time(),
         elapsed = elapsed,
         total = stats.money + stats.value,
+        xp = session.xp > 0 and session.xp or nil,
+        xpTime = session.xp > 0 and math.max(0, elapsed - (session.xpStart or 0)) or nil,
         pending = stats.pending,
         location = session.lootLocation or session.startLocation,
         multipleSpots = session.multipleSpots,
@@ -249,7 +256,7 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY",
-                         "GET_ITEM_INFO_RECEIVED", "ZONE_CHANGED_NEW_AREA" }) do
+                         "GET_ITEM_INFO_RECEIVED", "ZONE_CHANGED_NEW_AREA", "CHAT_MSG_SYSTEM" }) do
     events:RegisterEvent(event)
 end
 events:SetScript("OnEvent", function(_, event, message)
@@ -259,10 +266,13 @@ events:SetScript("OnEvent", function(_, event, message)
         session = FarmPulseDB.session or NewSession()
         FarmPulseDB.session = session
         if session.active then startedAt = GetTime() end
+        farm.TrackSessionXP(session)
+        farm.InitDungeons(FarmPulseDB)
         farm.CreatePanel(FarmPulseDB)
     elseif not session then
         return
     elseif event == "PLAYER_LOGOUT" then
+        farm.SampleXP()
         SaveElapsed()
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if canaccessvalue and not canaccessvalue(message) then return end
@@ -273,7 +283,9 @@ events:SetScript("OnEvent", function(_, event, message)
     elseif event == "ZONE_CHANGED_NEW_AREA" then
         farm.QueuePanelRefresh()
     elseif (not canaccessvalue or canaccessvalue(message)) and type(message) == "string" then
-        if event == "CHAT_MSG_LOOT" then
+        if event == "CHAT_MSG_SYSTEM" then
+            if resetDungeon then farm.DungeonReset(resetDungeon(message)) end
+        elseif event == "CHAT_MSG_LOOT" then
             HandleItem(message)
         elseif event == "CHAT_MSG_MONEY" then
             local amount = ReadLootCoins(message)
