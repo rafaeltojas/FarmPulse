@@ -32,6 +32,8 @@ Both layouts show **XP / hour**, **XP left**, **Last pull** and **Level in** whi
 
 **Runs / 24h** counts dungeon copies observed on this character over the past 24 hours. **Resets / h** shows available entries for the current or most recently visited dungeon, followed by the estimated time until one entry returns. The counter runs between sessions and survives logout. It recognizes confirmed resets and different instance copies when an NPC identifier is available. Re-entering the same observed copy uses the same entry. Runs before installation or while the addon was disabled can be missing. The hourly estimate follows the [Forever dungeon hotfix](https://us.forums.blizzard.com/en/wow/t/wow-forever-hotfixes-november-25-2026/2403040/14).
 
+To start another run, leave the instance and click **Reset dungeons** beneath the dungeon counters. The game asks for confirmation and resets all eligible instances. In a group, the leader performs the reset. Your farm session keeps running, and the tracker counts the next entry into a fresh copy.
+
 ## Releases
 
 The version comes from `FarmPulse/FarmPulse.toc`. Pushing a new version to `main` runs the Lua 5.1 checks and publishes an installable ZIP. To build the same archive locally, run `python tools/package.py`.

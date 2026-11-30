@@ -10,7 +10,7 @@ end
 for _, method in ipairs({"SetFrameStrata","SetClampRectInsets","SetAllPoints","StopMovingOrSizing",
     "SetMovable","SetClampedToScreen","SetColorTexture","SetTextColor","SetTexture","SetTexCoord","SetHighlightTexture",
     "SetAtlas","SetBlendMode","SetJustifyH","SetWordWrap","SetScrollChild","UpdateScrollChildRect",
-    "RegisterForDrag","EnableMouse","SetID","SetShadowColor","SetShadowOffset","SetDisabledFontObject",
+    "RegisterForDrag","EnableMouse","SetID","SetShadowColor","SetShadowOffset","SetDisabledFontObject","SetMotionScriptsWhileDisabled",
     "SetTitle","SetPortraitToAsset","SetHyperlink","SetOwner","AddLine","AddDoubleLine","SetNormalFontObject","SetHighlightFontObject"}) do
     methods[method] = noop
 end
@@ -83,6 +83,11 @@ local function emit(event, ...)
 end
 function GetTime() return now end
 local level, xp, maxXP, dungeon, npc = 60, 0, 0, nil, nil
+local mayResetGroup = true
+UnitPopupResetInstancesButtonMixin = {
+    IsEnabled = function() return not dungeon and mayResetGroup end,
+    OnClick = function() StaticPopup_Show("CONFIRM_RESET_INSTANCES") end,
+}
 function UnitLevel() return level end
 function GetMaxPlayerLevel() return 60 end
 function UnitXP() return xp end
@@ -263,7 +268,7 @@ for _,w in ipairs(frames) do
 end
 minimalButton:Click()
 assert(FarmPulseDB.layout=="minimal" and p.mini.shown and not p.standard.shown)
-assert(p.width==136 and p.height==188 and p.mini.template=="BackdropTemplate")
+assert(p.width==136 and p.height==210 and p.mini.template=="BackdropTemplate")
 assert(p.mini.backdrop.edgeSize==1 and p.mini.backdropColor[4]>0 and p.mini.backdropColor[4]<0.3)
 assert(p.mini.borderColor[4]>p.mini.backdropColor[4] and p.mini.borderColor[4]<1)
 assert(not p.mini.finish.enabled and not p.mini.reset.enabled)
@@ -278,7 +283,7 @@ assert(p.details.shown and not p.historyDetails.shown)
 p.mini.tabs[2]:Click()
 assert(p.historyDetails.shown and not p.details.shown)
 p.mini.tabs[2]:Click()
-assert(p.width==136 and p.height==188)
+assert(p.width==136 and p.height==210)
 checkCenter(p,825,525)
 local pendingPopup
 StaticPopup_Hide=noop
@@ -287,8 +292,20 @@ p.mini.finish:Click()
 assert(pendingPopup=="FARM_PULSE_FINISH" and farm.IsActive())
 p.mini.reset:Click()
 assert(pendingPopup=="FARM_PULSE_RESET" and farm.IsActive())
+p.mini.progress.resetDungeons:Click()
+assert(pendingPopup=="CONFIRM_RESET_INSTANCES" and farm.IsActive() and farm.Elapsed()==30)
 standardButton:Click()
-assert(FarmPulseDB.layout=="standard" and p.standard.shown and not p.mini.shown and p.width==380 and p.height==277)
+assert(FarmPulseDB.layout=="standard" and p.standard.shown and not p.mini.shown and p.width==380 and p.height==299)
+pendingPopup=nil
+mayResetGroup=false -- Lost permission since the last panel update.
+p.standard.progress.resetDungeons:Click()
+assert(not pendingPopup)
+farm.RefreshPanel()
+assert(not p.standard.progress.resetDungeons.enabled)
+mayResetGroup=true
+farm.RefreshPanel()
+p.standard.progress.resetDungeons:Click()
+assert(pendingPopup=="CONFIRM_RESET_INSTANCES" and farm.IsActive())
 assert(p.timer.text=="00:00:30" and p.run.text=="Pause")
 SlashCmdList.FARMPULSE("layout minimal")
 assert(loadfile("Panel.lua"))("FarmPulse",farm)
@@ -301,7 +318,7 @@ assert(not p.mini.progress.labels[3].shown)
 level,xp,maxXP=10,900,1000
 farm.ResetSession()
 farm.RefreshProgressLayout()
-assert(p.mini.progress.labels[6].shown and p.height==252)
+assert(p.mini.progress.labels[6].shown and p.height==274)
 farm.ToggleSession()
 emit("PLAYER_REGEN_DISABLED")
 xp=970
@@ -347,7 +364,13 @@ zone(dm)
 npc="Creature-0-1-429-111-123-456"
 emit("PLAYER_TARGET_CHANGED")
 checkRuns(1,4,3600)
+farm.RefreshPanel()
+assert(not p.mini.progress.resetDungeons.enabled)
 zone(nil)
+pendingPopup=nil
+p.mini.progress.resetDungeons:Click()
+assert(pendingPopup=="CONFIRM_RESET_INSTANCES" and not farm.IsActive())
+checkRuns(1,4,3600)
 emit("CHAT_MSG_SYSTEM","Cannot reset Dire Maul.")
 zone(dm)
 farm.InitDungeons(FarmPulseDB) -- Reload in the same dungeon.
@@ -364,7 +387,9 @@ emit("PLAYER_TARGET_CHANGED")
 checkRuns(2,3,3600)
 for i=3,5 do
     zone(nil)
+    p.mini.progress.resetDungeons:Click()
     emit("CHAT_MSG_SYSTEM","Dire Maul has been reset.")
+    checkRuns(i-1,6-i,3600)
     emit("CHAT_MSG_SYSTEM","Dire Maul has been reset.")
     zone(dm)
 end

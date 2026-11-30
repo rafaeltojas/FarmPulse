@@ -4,6 +4,7 @@ local WIDTH, INSET = 380, 12
 local NAV_TOP, NAV_HEIGHT = 215, 32
 local COMPACT_HEIGHT = NAV_TOP + NAV_HEIGHT + 10
 local MINI_WIDTH, MINI_HEIGHT = 136, 152
+local DUNGEON_ACTION_HEIGHT = 22
 local ROW_HEIGHT, LIST_HEIGHT = 29, 174
 local TABLE_HEADER_HEIGHT, HISTORY_CONTROLS_HEIGHT = 24, 34
 local DETAIL_WIDTH = WIDTH - 2 * INSET
@@ -222,6 +223,14 @@ local function UpdateScroll(scroll, content, count)
     if scroll.ScrollBar then scroll.ScrollBar:SetShown(height > LIST_HEIGHT) end
 end
 
+local function CanResetDungeons()
+    return UnitPopupResetInstancesButtonMixin and UnitPopupResetInstancesButtonMixin:IsEnabled() or false
+end
+
+local function RequestDungeonReset()
+    if CanResetDungeons() then UnitPopupResetInstancesButtonMixin:OnClick() end
+end
+
 local function UpdateHeader()
     local elapsed = farm.Elapsed()
     local total = stats.money + stats.value
@@ -231,6 +240,7 @@ local function UpdateHeader()
     local daily, slots, wait = farm.DungeonStatus()
     progress.values[1]:SetText(tostring(daily))
     progress.values[2]:SetText(("%d · %02d:%02d"):format(slots, math.floor(wait / 60), wait % 60))
+    progress.resetDungeons:SetEnabled(CanResetDungeons())
     if progress.leveling then
         local rate, left, pull, eta = farm.XPStatus(elapsed)
         progress.values[3]:SetText(XPText(rate))
@@ -485,7 +495,7 @@ local function SetView(view)
     local leveling = farm.IsLeveling()
     local progress = minimal and panel.mini.progress or panel.standard.progress
     local count = leveling and 6 or 2
-    local extra = math.ceil(count / progress.columns) * 16 + 4
+    local extra = math.ceil(count / progress.columns) * 16 + 4 + DUNGEON_ACTION_HEIGHT
     progress:SetHeight(extra)
     progress.leveling = leveling
     for index = 3, 6 do
@@ -533,10 +543,16 @@ local function ProgressBlock(parent, width, columns, x, y)
     for index, name in ipairs({"Runs / 24h", "Resets / h", "XP / hour", "XP left", "Last pull", "Level in"}) do
         local col = (index - 1) % columns
         local row = -3 - math.floor((index - 1) / columns) * 16
+        if index > 2 then row = row - DUNGEON_ACTION_HEIGHT end
         block.labels[index] = Text(block, "GameFontHighlightSmall", "TOPLEFT", col * cell + 2, row, muted, name)
         local label = Text(block, "GameFontHighlightSmall", "TOPRIGHT", -(columns - col - 1) * cell - 2, row, white)
         block.values[index] = label
     end
+    local resetDungeons = Button(block, "Reset dungeons", 118, DUNGEON_ACTION_HEIGHT - 2, RequestDungeonReset)
+    resetDungeons:SetPoint("TOP", 0, -2 - math.ceil(2 / columns) * 16)
+    resetDungeons:SetMotionScriptsWhileDisabled(true)
+    Hint(resetDungeons, "Reset dungeons", "Open the game's confirmation to reset all eligible instances. Leave the instance first. In a group, only the leader can reset.")
+    block.resetDungeons = resetDungeons
     block:SetScript("OnEnter", function(self)
         local _, _, _, dungeon = farm.DungeonStatus()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
