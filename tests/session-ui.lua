@@ -11,7 +11,7 @@ for _, method in ipairs({"SetFrameStrata","SetClampRectInsets","SetAllPoints","S
     "SetMovable","SetClampedToScreen","SetColorTexture","SetTextColor","SetTexture","SetTexCoord","SetHighlightTexture",
     "SetAtlas","SetBlendMode","SetJustifyH","SetWordWrap","SetScrollChild","UpdateScrollChildRect",
     "RegisterForDrag","EnableMouse","SetID","SetShadowColor","SetShadowOffset","SetDisabledFontObject",
-    "SetTitle","SetPortraitToAsset","SetHyperlink","SetOwner","AddLine","AddDoubleLine","SetNormalFontObject"}) do
+    "SetTitle","SetPortraitToAsset","SetHyperlink","SetOwner","AddLine","AddDoubleLine","SetNormalFontObject","SetHighlightFontObject"}) do
     methods[method] = noop
 end
 function methods:SetScale(value) self.scale=value end
@@ -48,6 +48,9 @@ function methods:RegisterEvent(k) self.events[k]=true end
 function methods:UnregisterEvent(k) self.events[k]=nil end
 function methods:CreateFontString() return widget() end
 function methods:CreateTexture() return widget() end
+function methods:SetBackdrop(style) self.backdrop=style end
+function methods:SetBackdropColor(...) self.backdropColor={...} end
+function methods:SetBackdropBorderColor(...) self.borderColor={...} end
 function methods:IsShown() return self.shown end
 function methods:SetShown(v)
     if self.shown == v then return end
@@ -103,12 +106,12 @@ FarmPulseDB={expanded=true, x=42, y=30}
 for _,m in ipairs({"Session","Minimap","Panel"}) do assert(loadfile(m..".lua"))("FarmPulse",farm) end
 emit("PLAYER_LOGIN")
 local p=FarmPulsePanel
-assert(p.template=="PortraitFrameTemplate" and p.run.template=="UIPanelButtonTemplate")
+assert(p.standard.template=="PortraitFrameTemplate" and p.standard.shown and not p.mini.shown and p.run.template=="UIPanelButtonTemplate")
 assert(p.details.template=="InsetFrameTemplate" and p.details.shown and FarmPulseDB.view=="items")
 local function checkNavigation(selected, detail)
     local bar=p.tabs[1].parent
     local top=-bar.anchor[3]
-    assert(bar.parent==p and bar.anchor[1]=="TOPLEFT" and bar.anchor[2]>0)
+    assert(bar.parent==p.standard and bar.anchor[1]=="TOPLEFT" and bar.anchor[2]>0)
     assert(bar.anchor[2]+bar.width<p.width)
     assert(top>-p.run.anchor[3]+p.run.height and top+bar.height<p.height)
     if detail then
@@ -125,7 +128,7 @@ local function checkNavigation(selected, detail)
 end
 checkNavigation(2,p.details)
 local ore="|Hitem:2770:0|h[Ore]|h"
-p.CloseButton:Click()
+p.standard.CloseButton:Click()
 emit("CHAT_MSG_LOOT","Someone receives loot: "..ore..".")
 emit("CHAT_MSG_LOOT","You receive item: "..ore..".")
 emit("CHAT_MSG_MONEY","Someone loots 2 Silver")
@@ -173,7 +176,7 @@ p.historySort:Click()
 assert(p.historyTime.shown and FarmPulseDB.sortHistoryByRate and p.historySort.text=="Sort: Gold / h")
 p.tabs[1]:Click()
 assert(not p.details.shown and not p.historyDetails.shown and p.status.text=="Ready")
-p.CloseButton:Click()
+p.standard.CloseButton:Click()
 assert(FarmPulseDB.hidden)
 SlashCmdList.FARMPULSE()
 assert(p.shown and not FarmPulseDB.hidden and FarmPulseDB.x==42)
@@ -187,7 +190,7 @@ local function checkCenter(frame,x,y)
 end
 assert(p:GetScale()==1 and FarmPulseDB.scalePercent==100)
 local session=FarmPulseDB.session
-p.CloseButton:Click()
+p.standard.CloseButton:Click()
 callbacks["EditMode.Enter"]()
 assert(p.shown and FarmPulseDB.hidden)
 local slider,reset,done
@@ -204,7 +207,7 @@ assert(p:GetScale()==0.75 and FarmPulseDB.scalePercent==75 and editor.percent.te
 assert(editor.anchor==fixedAnchor and FarmPulseDB.session==session)
 checkCenter(p,1002,570)
 p.dragCenter={1100,700}
-p.TitleContainer.scripts.OnDragStop()
+p.standard.TitleContainer.scripts.OnDragStop()
 assert(closeEnough(FarmPulseDB.x,-135) and closeEnough(FarmPulseDB.y,-15))
 reset:Click()
 assert(p:GetScale()==1 and slider.value==100)
@@ -217,7 +220,7 @@ SlashCmdList.FARMPULSE("scale")
 assert(p.shown and editor.shown and not FarmPulseDB.hidden and slider.value==85)
 done:Click()
 assert(p.shown and not editor.shown)
-p.TitleContainer.scripts.OnMouseUp(p.TitleContainer,"RightButton")
+p.standard.TitleContainer.scripts.OnMouseUp(p.standard.TitleContainer,"RightButton")
 assert(editor.shown)
 callbacks["EditMode.Enter"]()
 callbacks["EditMode.Exit"]()
@@ -227,7 +230,7 @@ for _,case in ipairs({{"12",60},{"999",150},{"83",85}}) do
     assert(FarmPulseDB.scalePercent==case[2])
 end
 checkCenter(p,825,525)
-p.CloseButton:Click()
+p.standard.CloseButton:Click()
 -- Recreate the addon namespace/UI with only character settings carried forward.
 EditModeManagerFrame={IsEditModeActive=function() return true end}
 assert(loadfile("Panel.lua"))("FarmPulse",farm)
@@ -237,3 +240,46 @@ checkCenter(FarmPulsePanel,825,525)
 callbacks["EditMode.Exit"]()
 assert(not FarmPulsePanel.shown and FarmPulseDB.hidden)
 print("PASS Edit Mode preview, title menu, native slider, reset, bounds, scaled dragging and reload")
+
+p=FarmPulsePanel
+SlashCmdList.FARMPULSE()
+SlashCmdList.FARMPULSE("layout")
+local minimalButton, standardButton
+for _,w in ipairs(frames) do
+    if w.text=="Minimal" then minimalButton=w end
+    if w.text=="Standard" then standardButton=w end
+end
+minimalButton:Click()
+assert(FarmPulseDB.layout=="minimal" and p.mini.shown and not p.standard.shown)
+assert(p.width==136 and p.height==152 and p.mini.template=="BackdropTemplate")
+assert(p.mini.backdrop.edgeSize==1 and p.mini.backdropColor[4]>0 and p.mini.backdropColor[4]<0.3)
+assert(p.mini.borderColor[4]>p.mini.backdropColor[4] and p.mini.borderColor[4]<1)
+assert(not p.mini.finish.enabled and not p.mini.reset.enabled)
+p.mini.run:Click()
+emit("CHAT_MSG_MONEY","You loot 5 Silver")
+now=now+30
+farm.RefreshPanel()
+assert(p.mini.run.text=="Pause" and p.mini.timer.text=="00:00:30")
+assert(p.mini.rate.text:find("6g",1,true) and p.mini.total.text:find("05s",1,true))
+p.mini.tabs[1]:Click()
+assert(p.details.shown and not p.historyDetails.shown)
+p.mini.tabs[2]:Click()
+assert(p.historyDetails.shown and not p.details.shown)
+p.mini.tabs[2]:Click()
+assert(p.width==136 and p.height==152)
+checkCenter(p,825,525)
+local pendingPopup
+StaticPopup_Hide=noop
+StaticPopup_Show=function(key) pendingPopup=key end
+p.mini.finish:Click()
+assert(pendingPopup=="FARM_PULSE_FINISH" and farm.IsActive())
+p.mini.reset:Click()
+assert(pendingPopup=="FARM_PULSE_RESET" and farm.IsActive())
+standardButton:Click()
+assert(FarmPulseDB.layout=="standard" and p.standard.shown and not p.mini.shown and p.width==380 and p.height==257)
+assert(p.timer.text=="00:00:30" and p.run.text=="Pause")
+SlashCmdList.FARMPULSE("layout minimal")
+assert(loadfile("Panel.lua"))("FarmPulse",farm)
+farm.CreatePanel(FarmPulseDB)
+assert(FarmPulsePanel.mini.shown and not FarmPulsePanel.standard.shown and FarmPulsePanel.mini.run.text=="Pause")
+print("PASS transparent minimal layout, session controls, details, saved layout and switching during a session")

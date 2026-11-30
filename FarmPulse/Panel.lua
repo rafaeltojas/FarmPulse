@@ -3,6 +3,7 @@ local _, farm = ...
 local WIDTH, INSET = 380, 12
 local NAV_TOP, NAV_HEIGHT = 215, 32
 local COMPACT_HEIGHT = NAV_TOP + NAV_HEIGHT + 10
+local MINI_WIDTH, MINI_HEIGHT = 136, 152
 local ROW_HEIGHT, LIST_HEIGHT = 29, 174
 local TABLE_HEADER_HEIGHT, HISTORY_CONTROLS_HEIGHT = 24, 34
 local DETAIL_WIDTH = WIDTH - 2 * INSET
@@ -219,6 +220,17 @@ local function UpdateHeader()
     local total = stats.money + stats.value
     local active = farm.IsActive()
     local hasSession = farm.HasSession()
+    if settings.layout == "minimal" then
+        local mini = panel.mini
+        mini.rate:SetText(elapsed >= 1 and Money(HourlyRate(total, elapsed)) or "—")
+        mini.total:SetText(Money(total))
+        mini.timer:SetText(Clock(elapsed))
+        mini.timer:SetTextColor(unpack(active and colors.tracking or hasSession and colors.gold or muted))
+        mini.run:SetText(active and "Pause" or hasSession and "Resume" or "Start")
+        mini.finish:SetEnabled(hasSession)
+        mini.reset:SetEnabled(hasSession)
+        return
+    end
     panel.rate:SetText(elapsed >= 1 and Money(HourlyRate(total, elapsed)) or "—")
     panel.timer:SetText(Clock(elapsed))
     local zone = GetRealZoneText()
@@ -432,18 +444,42 @@ function farm.QueuePanelRefresh()
     end)
 end
 
+local function MiniOffset()
+    if settings.layout ~= "minimal" then return 0, 0 end
+    return (panel:GetWidth() - MINI_WIDTH) / 2, -(panel:GetHeight() - MINI_HEIGHT) / 2
+end
+
+local function AnchorPanel()
+    local scale = panel:GetScale()
+    local dx, dy = MiniOffset()
+    panel:ClearAllPoints()
+    panel:SetPoint("CENTER", UIParent, "CENTER", (settings.x or 220) / scale + dx, (settings.y or 100) / scale + dy)
+end
+
 local function SetView(view)
     settings.view = view
-    local height = COMPACT_HEIGHT
+    local minimal = settings.layout == "minimal"
+    local base = minimal and MINI_HEIGHT or COMPACT_HEIGHT
+    local height = base
     if view then height = height + TABLE_HEADER_HEIGHT + LIST_HEIGHT + INSET end
     if view == "history" then height = height + HISTORY_CONTROLS_HEIGHT end
-    panel:SetHeight(height)
+    panel:SetSize(minimal and not view and MINI_WIDTH or WIDTH, height)
+    AnchorPanel()
+    panel.standard:SetShown(not minimal)
+    panel.mini:SetShown(minimal)
+    for _, detail in ipairs({panel.details, panel.historyDetails}) do
+        detail:ClearAllPoints()
+        detail:SetPoint("TOPLEFT", minimal and 0 or INSET, minimal and -base or -base + 3)
+    end
     panel.details:SetShown(view == "items")
     panel.historyDetails:SetShown(view == "history")
     for _, tab in ipairs(panel.tabs) do
         local selected = view == tab.view
         tab.selection:SetShown(selected)
         tab.label:SetTextColor(unpack(selected and colors.gold or muted))
+    end
+    for _, tab in ipairs(panel.mini.tabs) do
+        tab:SetNormalFontObject(tab.view == view and "GameFontHighlightSmall" or "GameFontNormalSmall")
     end
     farm.RefreshPanel()
     farm.RefreshHistory()
@@ -474,8 +510,8 @@ StaticPopupDialogs.FARM_PULSE_FINISH = {
     hideOnEscape = true,
 }
 
-local function Inset(y, height)
-    local card = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
+local function Inset(y, height, parent)
+    local card = CreateFrame("Frame", nil, parent or panel.standard, "InsetFrameTemplate")
     card:SetPoint("TOPLEFT", INSET, -y)
     card:SetSize(DETAIL_WIDTH, height)
     OpaqueBase(card)
@@ -512,13 +548,6 @@ local function Column(header, title, left, right, align)
     return cell
 end
 
--- Position is saved in UIParent units so resizing the tracker keeps its center.
-local function AnchorPanel()
-    local scale = panel:GetScale()
-    panel:ClearAllPoints()
-    panel:SetPoint("CENTER", UIParent, "CENTER", (settings.x or 220) / scale, (settings.y or 100) / scale)
-end
-
 local function ApplyScale(percent)
     percent = math.floor((tonumber(percent) or 100) / SCALE_STEP + 0.5) * SCALE_STEP
     percent = math.max(MIN_SCALE, math.min(MAX_SCALE, percent))
@@ -544,12 +573,22 @@ local function PositionScaleEditor()
     scaleEditor:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", x * scale, editorY)
 end
 
+local function SetLayout(layout)
+    settings.layout = layout
+    SetView(false)
+    if scaleEditor then
+        SetSelected(scaleEditor.standard, layout == "standard")
+        SetSelected(scaleEditor.minimal, layout == "minimal")
+        if scaleEditor:IsShown() then PositionScaleEditor() end
+    end
+end
+
 local function ShowScaleEditor()
     panel:Show()
     if not scaleEditor then
         -- Keep the slider at UI scale and stationary while dragging its thumb.
         local editor = CreateFrame("Frame", nil, UIParent, "InsetFrameTemplate")
-        editor:SetSize(272, 76)
+        editor:SetSize(272, 105)
         editor:SetClampedToScreen(true)
         editor:SetFrameStrata("DIALOG")
         editor:EnableMouse(true)
@@ -564,6 +603,11 @@ local function ShowScaleEditor()
         editor.slider:SetScript("OnValueChanged", function(_, value)
             if value ~= settings.scalePercent then ApplyScale(value) end
         end)
+        Text(editor, "GameFontNormalSmall", "TOPLEFT", 12, -53, muted, "Layout")
+        editor.standard = Button(editor, "Standard", 88, 22, function() SetLayout("standard") end)
+        editor.standard:SetPoint("TOPLEFT", 70, -47)
+        editor.minimal = Button(editor, "Minimal", 88, 22, function() SetLayout("minimal") end)
+        editor.minimal:SetPoint("LEFT", editor.standard, "RIGHT", 4, 0)
         local reset = Button(editor, "Reset to 100%", 110, 22, function() ApplyScale(100) end)
         reset:SetPoint("BOTTOMLEFT", 8, 4)
         local done = Button(editor, "Done", 65, 22, function() editor:Hide() end)
@@ -571,6 +615,8 @@ local function ShowScaleEditor()
         scaleEditor = editor
     end
     scaleEditor.percent:SetText(settings.scalePercent .. "%")
+    SetSelected(scaleEditor.standard, settings.layout ~= "minimal")
+    SetSelected(scaleEditor.minimal, settings.layout == "minimal")
     scaleEditor.slider:SetValue(settings.scalePercent)
     PositionScaleEditor()
     scaleEditor:Show()
@@ -578,7 +624,7 @@ end
 
 function farm.CreatePanel(db)
     settings = db
-    panel = CreateFrame("Frame", "FarmPulsePanel", UIParent, "PortraitFrameTemplate")
+    panel = CreateFrame("Frame", "FarmPulsePanel", UIParent)
     panel:Hide()
     panel:SetSize(WIDTH, COMPACT_HEIGHT)
     panel:SetFrameStrata("MEDIUM")
@@ -586,16 +632,34 @@ function farm.CreatePanel(db)
     panel:SetClampRectInsets(-6, 6, 9, -6)
     panel:SetMovable(true)
     ApplyScale(db.scalePercent)
-    OpaqueBase(panel)
-    panel:SetTitle("Farm Pulse")
-    panel:SetPortraitToAsset("Interface\\Icons\\INV_Pick_02")
-    panel.CloseButton:SetScript("OnClick", function() panel:Hide() end)
+    local standard = CreateFrame("Frame", nil, panel, "PortraitFrameTemplate")
+    standard:SetAllPoints(panel)
+    panel.standard = standard
+    OpaqueBase(standard)
+    standard:SetTitle("Farm Pulse")
+    standard:SetPortraitToAsset("Interface\\Icons\\INV_Pick_02")
+    local function Close() panel:Hide() end
+    standard.CloseButton:SetScript("OnClick", Close)
 
-    local drag = CreateFrame("Frame", nil, panel)
+    local drag = CreateFrame("Frame", nil, standard)
     drag:SetPoint("TOPLEFT", 65, -25)
     drag:SetPoint("TOPRIGHT", -15, -25)
     drag:SetHeight(27)
-    for _, handle in ipairs({drag, panel.TitleContainer}) do
+    local mini = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+    panel.mini = mini
+    mini:SetSize(MINI_WIDTH, MINI_HEIGHT)
+    mini:SetPoint("TOPLEFT")
+    local solid = "Interface\\Buttons\\WHITE8X8"
+    mini:SetBackdrop({
+        bgFile = solid, edgeFile = solid, edgeSize = 1,
+        insets = {left = 1, right = 1, top = 1, bottom = 1},
+    })
+    mini:SetBackdropColor(0.055, 0.045, 0.035, 0.23)
+    mini:SetBackdropBorderColor(0.72, 0.57, 0.35, 0.62)
+    local miniHeader = CreateFrame("Frame", nil, mini)
+    miniHeader:SetSize(MINI_WIDTH - 22, 100)
+    miniHeader:SetPoint("TOPLEFT")
+    for _, handle in ipairs({drag, standard.TitleContainer, miniHeader}) do
         handle:EnableMouse(true)
         handle:RegisterForDrag("LeftButton")
         handle:SetScript("OnDragStart", function() panel:StartMoving() end)
@@ -605,7 +669,8 @@ function farm.CreatePanel(db)
             local centerX, centerY = UIParent:GetCenter()
             if not x or not centerX then return end
             local scale = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
-            db.x, db.y = x * scale - centerX, y * scale - centerY
+            local dx, dy = MiniOffset()
+            db.x, db.y = (x - dx) * scale - centerX, (y - dy) * scale - centerY
             AnchorPanel()
             if scaleEditor and scaleEditor:IsShown() then PositionScaleEditor() end
         end)
@@ -615,6 +680,52 @@ function farm.CreatePanel(db)
     end
     panel.zone = Text(drag, "GameFontHighlightSmall", "LEFT", 0, 0, muted, nil, 207)
     panel.status = Text(drag, "GameFontNormalSmall", "RIGHT", 0, 0, muted)
+
+    local function MiniLabel(font, x, y, color, text, width)
+        local label = Text(mini, font, "TOPLEFT", x, -y, color, text, width)
+        label:SetShadowColor(0, 0, 0, 1)
+        label:SetShadowOffset(1, -1)
+        return label
+    end
+    MiniLabel("GameFontNormalSmall", 9, 8, colors.gold, "Gold / hour")
+    mini.rate = MiniLabel("GameFontNormal", 9, 24, white, nil, MINI_WIDTH - 18)
+    MiniLabel("GameFontHighlightSmall", 9, 47, muted, "Total")
+    mini.total = MiniLabel("GameFontHighlightSmall", 9, 62, white, nil, MINI_WIDTH - 18)
+    MiniLabel("GameFontHighlightSmall", 9, 83, muted, "Time")
+    mini.timer = Text(mini, "GameFontHighlightSmall", "TOPRIGHT", -9, -83, muted)
+    local divider = mini:CreateTexture(nil, "BORDER")
+    divider:SetPoint("TOPLEFT", 9, -102)
+    divider:SetSize(MINI_WIDTH - 18, 1)
+    divider:SetColorTexture(0.72, 0.57, 0.35, 0.35)
+    miniHeader:SetScript("OnEnter", function(self)
+        if not stats then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Farm Pulse")
+        local spot = GetSubZoneText()
+        GameTooltip:AddDoubleLine(spot and spot ~= "" and spot or GetRealZoneText() or "",
+            farm.IsActive() and "Tracking" or farm.HasSession() and "Paused" or "Ready")
+        GameTooltip:AddDoubleLine("Item value", Money(stats.value))
+        GameTooltip:AddDoubleLine("Looted coins", Money(stats.money))
+        GameTooltip:AddDoubleLine("Units looted", tostring(stats.quantity))
+        GameTooltip:AddLine(stats.auctionator and "Auctionator + vendors" or "Vendor prices", unpack(muted, 1, 3))
+        if stats.pending > 0 then GameTooltip:AddLine(stats.pending .. " pending prices", unpack(colors.gold, 1, 3)) end
+        GameTooltip:AddLine("Drag to move · Right-click for layout and scale", unpack(muted, 1, 3))
+        GameTooltip:Show()
+    end)
+    miniHeader:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    local function MiniButton(title, x, y, width, click)
+        local button = CreateFrame("Button", nil, mini)
+        button:SetSize(width, 20)
+        button:SetPoint("TOPLEFT", x, -y)
+        button:SetNormalFontObject("GameFontNormalSmall")
+        button:SetHighlightFontObject("GameFontHighlightSmall")
+        button:SetDisabledFontObject("GameFontDisableSmall")
+        button:SetText(title)
+        button:SetScript("OnClick", click)
+        return button
+    end
+    mini.close = MiniButton("×", MINI_WIDTH - 22, 2, 20, Close)
+    mini.run = MiniButton("Start", 3, 105, 48, farm.ToggleSession)
 
     local summary = Inset(55, 55)
     Divider(summary, 222)
@@ -626,25 +737,33 @@ function farm.CreatePanel(db)
     panel.total = Metric(metrics, 1, "Estimated total")
     panel.loot = Metric(metrics, 2, "Item value")
     panel.cash = Metric(metrics, 3, "Looted coins")
-    panel.source = Text(panel, "GameFontHighlightSmall", "TOPLEFT", INSET + 3, -164, muted, nil, 247)
-    panel.units = Text(panel, "GameFontHighlightSmall", "TOPRIGHT", -INSET - 3, -164, white, nil, 95)
+    panel.source = Text(standard, "GameFontHighlightSmall", "TOPLEFT", INSET + 3, -164, muted, nil, 247)
+    panel.units = Text(standard, "GameFontHighlightSmall", "TOPRIGHT", -INSET - 3, -164, white, nil, 95)
 
-    panel.run = Button(panel, "Start session", 148, 27, farm.ToggleSession)
+    panel.run = Button(standard, "Start session", 148, 27, farm.ToggleSession)
     panel.run:SetPoint("TOPLEFT", INSET, -182)
-    panel.finish = Button(panel, "Save session", 123, 27, function()
+    local function Save()
         StaticPopup_Hide("FARM_PULSE_RESET")
         StaticPopup_Show("FARM_PULSE_FINISH")
-    end)
+    end
+    panel.finish = Button(standard, "Save session", 123, 27, Save)
+    mini.finish = MiniButton("Save", 51, 105, 37, Save)
     panel.finish:SetPoint("LEFT", panel.run, "RIGHT", 7, 0)
     Hint(panel.finish, "Save session", "Finish tracking and save these results to History.")
-    panel.reset = Button(panel, "Reset", 71, 27, function()
+    local function Reset()
         StaticPopup_Hide("FARM_PULSE_FINISH")
         StaticPopup_Show("FARM_PULSE_RESET")
-    end)
+    end
+    panel.reset = Button(standard, "Reset", 71, 27, Reset)
+    mini.reset = MiniButton("Reset", 88, 105, 45, Reset)
     panel.reset:SetPoint("TOPRIGHT", -INSET, -182)
     Hint(panel.reset, "Reset session", "Discard the current session.")
 
     local navigation = Inset(NAV_TOP, NAV_HEIGHT)
+    local items = MiniButton("Items", 5, 127, 61, function() ToggleView("items") end)
+    local history = MiniButton("History", 68, 127, 63, function() ToggleView("history") end)
+    items.view, history.view = "items", "history"
+    mini.tabs = {items, history}
     local tabWidth = (DETAIL_WIDTH - 8) / 3
     panel.tabs = {}
     for index, entry in ipairs({{false, "Session"}, {"items", "Items"}, {"history", "History"}}) do
@@ -664,7 +783,7 @@ function farm.CreatePanel(db)
     end
 
     local detailHeight = TABLE_HEADER_HEIGHT + LIST_HEIGHT
-    panel.details = Inset(COMPACT_HEIGHT - 3, detailHeight + 7)
+    panel.details = Inset(COMPACT_HEIGHT - 3, detailHeight + 7, panel)
     local itemsHeading
     panel.list, panel.content, panel.empty, itemsHeading = CreateList(panel.details, "Loot an item while tracking to see it here.")
     local qtyEnd, sourceEnd = LIST_WIDTH + ITEM_QTY + 9, LIST_WIDTH + ITEM_SOURCE + 9
@@ -673,7 +792,7 @@ function farm.CreatePanel(db)
     Column(itemsHeading, "Source", qtyEnd, sourceEnd)
     Column(itemsHeading, "Total value", sourceEnd, LIST_WIDTH)
 
-    panel.historyDetails = Inset(COMPACT_HEIGHT - 3, detailHeight + HISTORY_CONTROLS_HEIGHT + 7)
+    panel.historyDetails = Inset(COMPACT_HEIGHT - 3, detailHeight + HISTORY_CONTROLS_HEIGHT + 7, panel)
     local function ShowGrouped(grouped)
         db.groupHistoryBySpot = grouped
         panel.historyList:SetVerticalScroll(0)
@@ -741,6 +860,9 @@ SlashCmdList.FARMPULSE = function(message)
         if value == "" then ShowScaleEditor()
         elseif value:match("^%d+%%?$") then ApplyScale(tonumber((value:gsub("%%", ""))))
         else print("Farm Pulse: /farmpulse scale [60-150]") end
+    elseif command == "layout" then
+        if value == "minimal" or value == "standard" then SetLayout(value)
+        else ShowScaleEditor() end
     else
         panel:SetShown(not panel:IsShown())
     end

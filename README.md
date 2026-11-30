@@ -1,6 +1,6 @@
 # Farm Pulse
 
-Track the estimated gold per hour of a farming session in World of Warcraft Forever. The compact tracker uses the game's window, tabs and Auction House styling.
+Track the estimated gold per hour of a farming session in World of Warcraft Forever. Choose between the standard Auction House-style window and a small translucent tracker with a thin bronze border.
 
 ## Install
 
@@ -9,6 +9,10 @@ Track the estimated gold per hour of a farming session in World of Warcraft Fore
 3. Open the tracker with the minimap button or `/farmpulse`. Drag its title bar to move it.
 
 ## Resize the tracker
+
+The **Standard** layout is the default. To switch, right-click the tracker's header, then select **Minimal** or **Standard**. You can also type `/farmpulse layout minimal` or `/farmpulse layout standard`. The choice is saved per character. Switching layouts keeps your session running.
+
+**Minimal** shows gold per hour, the estimated total and elapsed time. Hover over the numbers for the location, item value, looted coins and pricing source. The text controls below let you manage the session or open **Items** and **History**. Click the active detail tab again to collapse it.
 
 Open the game's **Edit Mode** from the **Esc** menu. The **Farm Pulse scale** slider previews sizes from **60% to 150%** in steps of 5%. Choose **Reset to 100%** to restore the original size. Scale is saved immediately for the current character. If the tracker was hidden, it appears for the preview and hides again when you leave Edit Mode.
 
