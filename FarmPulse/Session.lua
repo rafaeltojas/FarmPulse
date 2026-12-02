@@ -41,7 +41,10 @@ for _, key in ipairs({
     local matcher = CompileFormat(_G[key], true)
     if matcher then
         -- The generic "You receive item" message also covers non-loot rewards.
-        lootFormats[#lootFormats + 1] = { match = matcher, isLoot = not key:find("PUSHED", 1, true) }
+        lootFormats[#lootFormats + 1] = {
+            match = matcher, isLoot = not key:find("PUSHED", 1, true),
+            bonusRoll = key:find("BONUS_ROLL", 1, true) ~= nil,
+        }
     end
 end
 
@@ -88,6 +91,48 @@ end
 
 local session, startedAt
 local requestedItems = {}
+local mailboxOpen = false
+local mailRequests = {}
+local lastMailRequest
+local MAIL_RECEIPT_SECONDS = 8
+
+local function PruneMailRequests()
+    local now = GetTime()
+    for i = #mailRequests, 1, -1 do
+        if mailRequests[i].expires <= now then table.remove(mailRequests, i) end
+    end
+end
+
+-- The single-attachment and whole-letter actions both send asynchronous requests.
+-- Remember only the attachments being taken, including replies received after MAIL_CLOSED.
+local function RememberMailRequest(mail, slot)
+    if not mailboxOpen then return end
+    PruneMailRequests()
+    local items = {}
+    for i = slot or 1, slot or ATTACHMENTS_MAX_RECEIVE or 16 do
+        local _, id, _, count = GetInboxItem(mail, i)
+        if id and count and count > 0 then items[id] = (items[id] or 0) + count end
+    end
+    lastMailRequest = { items = items, expires = GetTime() + MAIL_RECEIPT_SECONDS }
+    if next(items) then mailRequests[#mailRequests + 1] = lastMailRequest end
+end
+
+local function IsMailReceipt(id, quantity)
+    if #mailRequests == 0 then return false end
+    PruneMailRequests()
+    for i, request in ipairs(mailRequests) do
+        local remaining = request.items[id]
+        if remaining and quantity <= remaining then
+            request.items[id] = remaining > quantity and remaining - quantity or nil
+            if not next(request.items) then table.remove(mailRequests, i) end
+            return true
+        end
+    end
+    return false
+end
+
+hooksecurefunc("TakeInboxItem", RememberMailRequest)
+hooksecurefunc("AutoLootMailItem", function(mail) RememberMailRequest(mail) end)
 
 local function CurrentLocation()
     local zone = GetRealZoneText()
@@ -236,11 +281,12 @@ local function HandleItem(message)
     for _, format in ipairs(lootFormats) do
         local link, quantity = format.match(message)
         if link then
-            if not session.active and not format.isLoot then return end
             local key = link:match("|H(item:[^|]+)|h")
             local id = key and tonumber(key:match("^item:(%d+)"))
             if not id then return end
             local received = tonumber(quantity) or 1
+            if not format.bonusRoll and IsMailReceipt(id, received) then return end
+            if not format.isLoot and (not session.active or mailboxOpen) then return end
             local item = session.active and session.items[key] or { id = id, link = link, quantity = 0 }
             if session.active then
                 item.quantity = item.quantity + received
@@ -256,6 +302,7 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY",
+                         "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SUCCESS", "MAIL_FAILED",
                          "GET_ITEM_INFO_RECEIVED", "ZONE_CHANGED_NEW_AREA", "CHAT_MSG_SYSTEM" }) do
     events:RegisterEvent(event)
 end
@@ -271,6 +318,12 @@ events:SetScript("OnEvent", function(_, event, message)
         farm.CreatePanel(FarmPulseDB)
     elseif not session then
         return
+    elseif event == "MAIL_SHOW" or event == "MAIL_CLOSED" then
+        mailboxOpen = event == "MAIL_SHOW"
+        PruneMailRequests()
+    elseif event == "MAIL_SUCCESS" or event == "MAIL_FAILED" then
+        if event == "MAIL_FAILED" and lastMailRequest then lastMailRequest.items = {} end
+        lastMailRequest = nil
     elseif event == "PLAYER_LOGOUT" then
         farm.SampleXP()
         SaveElapsed()

@@ -112,9 +112,22 @@ EventRegistry={RegisterCallback=function(_,event,fn,owner)
 end}
 StaticPopupDialogs,SlashCmdList,ITEM_QUALITY_COLORS={},{},{}
 C_Timer={After=function(_,fn) fn() end,NewTicker=noop}
+local attachments = {}
+ATTACHMENTS_MAX_RECEIVE = 16
+function GetInboxItem(mail, slot)
+    local item = attachments[mail] and attachments[mail][slot]
+    if item then return "Item", item[1], 42, item[2] end
+end
+TakeInboxItem, AutoLootMailItem = noop, noop
+function hooksecurefunc(name, hook)
+    local original = _G[name]
+    _G[name] = function(...) original(...); hook(...) end
+end
 LOOT_ITEM_SELF_MULTIPLE="You receive loot: %sx%d."
 LOOT_ITEM_SELF="You receive loot: %s."
 LOOT_ITEM_PUSHED_SELF="You receive item: %s."
+LOOT_ITEM_PUSHED_SELF_MULTIPLE="You receive item: %sx%d."
+LOOT_ITEM_BONUS_ROLL_SELF="Bonus loot: %s."
 YOU_LOOT_MONEY="You loot %s"
 SILVER_AMOUNT="%d Silver"
 C_Item={GetItemInfo=function(link) return "Ore",link,1,50,1,"","",20,"",42,250,0,0,0 end}
@@ -404,3 +417,50 @@ checkRuns(6,5,0)
 now=now+82800
 checkRuns(0,5,0)
 print("PASS XP rollover, combat and session boundaries, level cap, rolling dungeon windows, resets, re-entry and reload")
+
+-- Drive the same mailbox calls used by the client and check both consumers of loot.
+local feed = {}
+farm.ShowLoot = function(item) feed[#feed + 1] = item end
+local cloth = "|Hitem:14047:0|h[Runecloth]|h"
+farm.ResetSession()
+farm.ToggleSession()
+attachments[1] = { [1]={14047, 20} }
+emit("MAIL_SHOW")
+TakeInboxItem(1, 1)
+emit("CHAT_MSG_LOOT", "You receive item: "..cloth.."x20.")
+assert(farm.Summary().quantity == 0, "Auction House mail counted towards an active session")
+attachments[2] = { [1]={2770, 2}, [4]={14047, 3} }
+AutoLootMailItem(2)
+emit("CHAT_MSG_LOOT", "You receive loot: "..ore.."x2.")
+emit("MAIL_CLOSED")
+emit("CHAT_MSG_LOOT", "You receive loot: "..cloth.."x3.")
+assert(farm.Summary().value == 0 and not FarmPulseDB.session.lootLocation and #feed == 0,
+    "Mail leaked into session value, farm location or loot feed")
+emit("CHAT_MSG_LOOT", "You receive loot: "..cloth.."x3.")
+assert(farm.Summary().quantity == 3 and #feed == 1, "Actual loot of the same item was lost")
+farm.ToggleSession()
+emit("MAIL_SHOW")
+TakeInboxItem(1, 1)
+emit("CHAT_MSG_LOOT", "You receive loot: "..cloth.."x20.")
+assert(#feed == 1, "Mail appeared in the paused loot feed")
+TakeInboxItem(1, 1)
+emit("MAIL_FAILED")
+emit("MAIL_CLOSED")
+emit("CHAT_MSG_LOOT", "You receive loot: "..cloth.."x20.")
+assert(farm.Summary().quantity == 3 and #feed == 2, "Failed collection suppressed real loot")
+farm.ToggleSession()
+emit("MAIL_SHOW")
+AutoLootMailItem(2)
+emit("CHAT_MSG_LOOT", "Bonus loot: "..ore..".")
+emit("MAIL_SUCCESS")
+TakeInboxItem(1, 1)
+emit("MAIL_FAILED")
+emit("MAIL_CLOSED")
+emit("CHAT_MSG_LOOT", "You receive item: "..ore.."x2.")
+assert(farm.Summary().quantity == 4 and #feed == 3,
+    "A bonus roll or a later failed withdrawal interfered with an earlier attachment")
+now = now + 15
+emit("CHAT_MSG_LOOT", "You receive loot: "..cloth.."x3.")
+emit("CHAT_MSG_LOOT", "You receive item: "..ore..".")
+assert(farm.Summary().quantity == 8 and #feed == 4, "An old mail request suppressed later loot")
+print("PASS auction mail, bulk attachments, delayed chat, paused feed and genuine loot")
