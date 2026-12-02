@@ -2,6 +2,8 @@
 
 Track the estimated gold per hour of a farming session in World of Warcraft Forever. Choose between the standard Auction House-style window and a small translucent tracker with a thin bronze border.
 
+[What's new in each version](CHANGELOG.md)
+
 ## Install
 
 1. Download **FarmPulse-x.y.z.zip** from the [latest release](https://github.com/rafaeltojas/FarmPulse/releases/latest).
