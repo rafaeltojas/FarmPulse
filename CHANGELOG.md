@@ -1,5 +1,9 @@
 # What's new in Farm Pulse
 
+## 1.9.3
+
+Disenchanting a drop during a farm session now replaces that piece of gear with the materials you collect in **Items**, the session total and gold per hour. Disenchanting an older copy of the same item leaves the farmed copy in your total.
+
 ## 1.9.2
 
 Picking up items from the mailbox, including Auction House purchases, no longer counts as farm loot or inflates your gold per hour.

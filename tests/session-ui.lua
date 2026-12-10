@@ -45,6 +45,7 @@ function methods:SetText(v) self.text=v end
 function methods:SetScript(k,v) self.scripts[k]=v end
 function methods:HookScript(k,v) self.scripts[k]=v end
 function methods:RegisterEvent(k) self.events[k]=true end
+methods.RegisterUnitEvent = methods.RegisterEvent
 function methods:UnregisterEvent(k) self.events[k]=nil end
 function methods:CreateFontString() return widget() end
 function methods:CreateTexture() return widget() end
@@ -112,7 +113,17 @@ EventRegistry={RegisterCallback=function(_,event,fn,owner)
 end}
 StaticPopupDialogs,SlashCmdList,ITEM_QUALITY_COLORS={},{},{}
 C_Timer={After=function(_,fn) fn() end,NewTicker=noop}
-local attachments = {}
+local attachments, bags = {}, {}
+NUM_BAG_SLOTS = 4
+ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return bags[bag][slot] end }
+C_Container = {
+    GetContainerNumSlots = function(bag) return bag == 0 and 16 or 0 end,
+    GetContainerItemInfo = function(bag, slot) return bags[bag] and bags[bag][slot] end,
+}
+function GetInventoryItemID() end
+local lootSource
+function GetNumLootItems() return 1 end
+function GetLootSourceInfo() return lootSource, 1 end
 ATTACHMENTS_MAX_RECEIVE = 16
 function GetInboxItem(mail, slot)
     local item = attachments[mail] and attachments[mail][slot]
@@ -131,9 +142,11 @@ LOOT_ITEM_BONUS_ROLL_SELF="Bonus loot: %s."
 YOU_LOOT_MONEY="You loot %s"
 SILVER_AMOUNT="%d Silver"
 C_Item={GetItemInfo=function(link) return "Ore",link,1,50,1,"","",20,"",42,250,0,0,0 end}
+C_Item.GetItemInfoInstant = function(id) return id, nil, nil, nil, nil, id == 1001 and 4 or 7 end
+C_Item.GetItemGUID = function(location) return location.guid end
 Auctionator={API={v1={GetAuctionPriceByItemID=function() return 400 end}}}
 FarmPulseDB={expanded=true, x=42, y=30}
-for _,m in ipairs({"Progress","Session","Minimap","Panel"}) do assert(loadfile(m..".lua"))("FarmPulse",farm) end
+for _,m in ipairs({"Progress","Disenchant","Session","Minimap","Panel"}) do assert(loadfile(m..".lua"))("FarmPulse",farm) end
 emit("PLAYER_LOGIN")
 local p=FarmPulsePanel
 assert(p.standard.template=="PortraitFrameTemplate" and p.standard.shown and not p.mini.shown and p.run.template=="UIPanelButtonTemplate")
@@ -464,3 +477,105 @@ emit("CHAT_MSG_LOOT", "You receive loot: "..cloth.."x3.")
 emit("CHAT_MSG_LOOT", "You receive item: "..ore..".")
 assert(farm.Summary().quantity == 8 and #feed == 4, "An old mail request suppressed later loot")
 print("PASS auction mail, bulk attachments, delayed chat, paused feed and genuine loot")
+
+local gearLink = "|Hitem:1001:0|h[Farmed Boots]|h"
+local dust = "|Hitem:10940:0|h[Strange Dust]|h"
+local function boots(guid)
+    return { itemID = 1001, hyperlink = gearLink, guid = guid }
+end
+local function receive(link, count)
+    emit("CHAT_MSG_LOOT", "You receive loot: "..link..(count and ("x"..count) or "")..".")
+end
+local function castEvent(event, id)
+    emit("UNIT_SPELLCAST_"..event, "player", id, 13262)
+end
+Auctionator.API.v1.GetAuctionPriceByItemID = function(_, id) return id == 1001 and 30000 or 5000 end
+farm.ResetSession()
+bags[0] = { boots("Item-old") }
+farm.ToggleSession()
+receive(gearLink)
+bags[0][2] = boots("Item-A")
+emit("BAG_UPDATE_DELAYED")
+bags[0][3] = boots("Item-B")
+emit("BAG_UPDATE_DELAYED")
+receive(gearLink) -- bag notification can also come before loot chat
+assert(farm.Summary().value == 60000)
+castEvent("START", "cancelled")
+castEvent("INTERRUPTED", "cancelled")
+castEvent("SUCCEEDED", "cancelled")
+assert(farm.Summary().value == 60000)
+
+-- A successful disenchant of an identical pre-session item must leave both
+-- farmed copies alone. Keep the normal treatment of materials actually looted.
+lootSource = "Item-old"
+castEvent("START", "old")
+emit("LOOT_READY")
+castEvent("SUCCEEDED", "old")
+bags[0][1] = nil
+emit("BAG_UPDATE_DELAYED")
+receive(dust)
+emit("LOOT_CLOSED")
+assert(farm.Summary().value == 65000 and farm.Summary().quantity == 3)
+
+-- Delayed manual loot, repeated loot events, and an interrupted cast above.
+lootSource = "Item-A"
+castEvent("START", "new")
+castEvent("SUCCEEDED", "new")
+emit("LOOT_READY")
+emit("LOOT_OPENED")
+now = now + 25
+bags[0][2] = nil
+receive(dust, 2)
+emit("BAG_UPDATE_DELAYED")
+emit("LOOT_CLOSED")
+assert(farm.Summary().value == 45000 and farm.Summary().quantity == 4)
+
+-- Restore a saved active session as at /reload. The loot source is missing,
+-- and the input leaves the bag before the cast success event.
+emit("PLAYER_LOGIN")
+lootSource = nil
+castEvent("START", "fallback")
+bags[0][3] = nil
+emit("BAG_UPDATE_DELAYED")
+receive(dust)
+castEvent("SUCCEEDED", "fallback")
+castEvent("SUCCEEDED", "fallback")
+emit("LOOT_CLOSED")
+local after = farm.Summary()
+assert(after.quantity == 4 and after.value == 20000 and #after.rows == 1 and after.rows[1].id == 10940)
+farm.FinishSession()
+assert(farm.History()[#farm.History()].total == 20000)
+
+-- Starting another session, selling and cancelled casts do not remove loot.
+farm.ToggleSession()
+receive(gearLink)
+bags[0][1] = boots("Item-sale")
+emit("BAG_UPDATE_DELAYED")
+castEvent("START", "failed")
+castEvent("FAILED", "failed")
+bags[0][1] = nil
+emit("BAG_UPDATE_DELAYED")
+assert(farm.Summary().value == 30000)
+farm.ToggleSession()
+castEvent("START", "paused")
+receive(dust)
+castEvent("SUCCEEDED", "paused")
+assert(farm.Summary().value == 30000)
+-- Lock fallback when two items leave the bags during a manual loot window.
+farm.ResetSession()
+farm.ToggleSession()
+bags[0][1], bags[0][2] = boots("Item-C"), boots("Item-D")
+receive(gearLink, 2)
+emit("BAG_UPDATE_DELAYED")
+bags[0][2].isLocked = true
+castEvent("START", "slow")
+castEvent("SUCCEEDED", "slow")
+emit("LOOT_OPENED")
+now = now + 60
+bags[0][1], bags[0][2] = nil, nil
+emit("LOOT_CLOSED")
+receive(dust, 2)
+assert(farm.Summary().value == 40000 and farm.Summary().quantity == 3)
+assert(FarmPulseDB.session.gearOrigins["Item-C"] and not FarmPulseDB.session.gearOrigins["Item-D"])
+farm.ResetSession()
+print("PASS disenchant valuation, identical bag copies, loot and cast ordering, cancellation, reload and saved totals")

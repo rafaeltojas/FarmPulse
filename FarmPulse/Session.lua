@@ -177,6 +177,7 @@ function farm.ToggleSession()
         session.active = true
     end
     farm.TrackSessionXP(session)
+    farm.TrackDisenchants(session)
     farm.RefreshPanel()
 end
 
@@ -185,6 +186,7 @@ function farm.ResetSession()
     FarmPulseDB.session = session
     startedAt = nil
     farm.TrackSessionXP(session)
+    farm.TrackDisenchants(session)
     farm.RefreshPanel()
 end
 
@@ -285,12 +287,16 @@ local function HandleItem(message)
             local id = key and tonumber(key:match("^item:(%d+)"))
             if not id then return end
             local received = tonumber(quantity) or 1
-            if not format.bonusRoll and IsMailReceipt(id, received) then return end
-            if not format.isLoot and (not session.active or mailboxOpen) then return end
+            if (not format.bonusRoll and IsMailReceipt(id, received))
+                or (not format.isLoot and (not session.active or mailboxOpen)) then
+                farm.GearReceipt(id, link, received, nil)
+                return
+            end
             local item = session.active and session.items[key] or { id = id, link = link, quantity = 0 }
             if session.active then
                 item.quantity = item.quantity + received
                 session.items[key] = item
+                farm.GearReceipt(id, link, received, key)
                 TrackLootLocation()
                 farm.QueuePanelRefresh()
             end
@@ -314,6 +320,7 @@ events:SetScript("OnEvent", function(_, event, message)
         FarmPulseDB.session = session
         if session.active then startedAt = GetTime() end
         farm.TrackSessionXP(session)
+        farm.TrackDisenchants(session)
         farm.InitDungeons(FarmPulseDB)
         farm.CreatePanel(FarmPulseDB)
     elseif not session then
